@@ -12,8 +12,8 @@ import {
 } from "../src/index";
 import { createRandom, measure } from "./fixtures/measure";
 
-const TRAILING_PUNCTUATION = /[.,;:!?…’”'"]+$/u;
-const OPENING_QUOTE = /^[“‘"'«‹]/u;
+const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
+const OPENING_QUOTE = /^[“‘"'«‹»›„‚]/u;
 
 const getExhaustiveCost = (
   prepared: Prepared,
@@ -41,9 +41,10 @@ const getExhaustiveCost = (
           measure(suffix) * options.hangPunctuation,
           (prepared.endProtrusions?.[end - 1] ?? 0) * options.protrusion,
         ) +
-        (prepared.startProtrusions
-          ? prepared.startProtrusions[start] * options.protrusion
-          : measure(quote) * options.hangQuotes);
+        Math.max(
+          (prepared.startProtrusions?.[start] ?? 0) * options.protrusion,
+          measure(quote) * options.hangQuotes,
+        );
       const delta = end === prepared.words.length && natural <= target ? 0 : target - natural;
       const capacity =
         (end - start - 1) * prepared.space * (delta < 0 ? options.shrink : options.stretch) +
@@ -432,5 +433,29 @@ describe("fast-justify's layout contract", () => {
     const misspelled: Partial<Options> = {};
     Reflect.set(misspelled, "strech", 2);
     expect(() => breakLines(prepared, 100, misspelled)).toThrow("Unknown option: strech");
+  });
+
+  it("rejects measurements too large to score", () => {
+    expect(() => prepare("a b", () => 1e308)).toThrow(RangeError);
+    expect(() => breakLines(prepare("aa bb cc dd", measure), 1e110, { lineCount: 3 })).toThrow(
+      RangeError,
+    );
+  });
+
+  it("counts ragged lines with the breaks after source hyphens", () => {
+    const prepared = prepare("aaaaaa-bbbbbb", measure);
+    expect(breakLines(prepared, 60, { lineCount: "ragged", letterSpacing: 0 }).lines).toHaveLength(
+      2,
+    );
+  });
+
+  it("keeps every kind of no-break space whole", () => {
+    for (const space of ["\u00a0", "\u2007", "\u202f"]) {
+      const prepared = prepare(`10${space}km-long road`, measure);
+      expect(prepared.hyphenation).toBeUndefined();
+      expect(
+        addHyphenation(prepared, (word) => [...word], measure).hyphenation?.[0],
+      ).toBeUndefined();
+    }
   });
 });

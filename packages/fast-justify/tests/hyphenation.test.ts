@@ -268,4 +268,31 @@ describe("optional hyphenation", () => {
     );
     expect(prepared.hyphenation).toEqual([undefined]);
   });
+
+  it("breaks at soft hyphens with a generated hyphen, and prefers them to the dictionary", () => {
+    const word = "in\u00adcom\u00adpre\u00adhen\u00adsi\u00adble";
+    const prepared = addHyphenation(prepare(`an ${word} idea`, measure), split, measure);
+    expect(prepared.hyphenation?.[1]?.offsets).toEqual([0, 3, 7, 11, 15, 18, word.length]);
+    expect(prepared.hyphenation?.[1]?.isExplicit).toBeUndefined();
+    const layout = breakLines(prepared, 60, { letterSpacing: 0 });
+    const hyphenated = layout.lines.filter((line) => line.isHyphenated);
+    expect(hyphenated.length).toBeGreaterThan(0);
+    for (const line of hyphenated) expect(getLineText(prepared, line)).toMatch(/\u00ad-$/u);
+  });
+
+  it("adds TeX's consecutive and final hyphen demerits after source hyphens too", () => {
+    const explicit = breakLines(prepare("aaaa-bbbb-cccc-dddd", measure), 44, { letterSpacing: 0 });
+    const generated = breakLines(
+      addHyphenation(
+        prepare("aaaabbbbccccdddd", measure),
+        (word) => word.match(/.{4}/g) ?? [],
+        measure,
+      ),
+      44,
+      { letterSpacing: 0 },
+    );
+    expect(explicit.lines).toHaveLength(4);
+    expect(generated.lines).toHaveLength(4);
+    expect(generated.demerits - explicit.demerits).toBeCloseTo(3 * 30, 6);
+  });
 });

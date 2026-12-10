@@ -1,17 +1,18 @@
 import { InvalidInputError } from "./errors";
+import { createLetterCounter, isPlain } from "./letters";
 import { isFiniteNonnegative } from "./options";
 
 export interface Prepared {
   words: string[];
   /** Prefix sums of word widths. */
   widths: Float64Array;
-  /** Prefix sums of word grapheme counts. */
+  /** Prefix sums of the graphemes in each word that take letter spacing. */
   characters: Float64Array;
   /** Width of each word's trailing punctuation. */
   endHangs: Float64Array;
   /** Width of each word's opening quote. */
   startHangs: Float64Array;
-  /** Supplied optical credit at each word's start, which replaces its quote credit. */
+  /** Supplied optical credit at each word's start, which competes with its quote credit. */
   startProtrusions?: Float64Array;
   /** Supplied optical credit at each word's end, which competes with its punctuation credit. */
   endProtrusions?: Float64Array;
@@ -51,29 +52,24 @@ export interface OpticalMargins {
   end: number;
 }
 
-const NBSP = "\u00a0";
+const NO_BREAK_SPACE = /[\u00a0\u2007\u202f]/;
+const SOFT_HYPHEN = "\u00ad";
 const WORD = /[^ \t\r\n\f]+/g;
-const TRAILING_PUNCTUATION = /[.,;:!?…’”'"]+$/u;
-const OPENING_QUOTE = /^[“‘"'«‹]/u;
+const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
+const OPENING_QUOTE = /^[“‘"'«‹»›„‚]/u;
 const EXPLICIT_HYPHEN = /(?<=[\p{L}\p{N}])[-\u2010](?=[\p{L}\p{N}])/gu;
 
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-const isSingleUnitGraphemes = (text: string) => {
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    if (!((code < 0x300 && code !== 0x0d) || (code >= 0x2010 && code <= 0x205e))) return false;
+const getBreakOffsets = (word: string) => {
+  const hasHyphen = word.includes("-") || word.includes("\u2010");
+  const hasSoftHyphen = word.includes(SOFT_HYPHEN);
+  if (!(hasHyphen || hasSoftHyphen) || NO_BREAK_SPACE.test(word)) return [];
+  const offsets = hasHyphen
+    ? Array.from(word.matchAll(EXPLICIT_HYPHEN), (match) => match.index + 1)
+    : [];
+  for (let index = 1; hasSoftHyphen && index < word.length - 1; index++) {
+    if (word[index] === SOFT_HYPHEN) offsets.push(index + 1);
   }
-  return true;
-};
-
-export const countGraphemes = (text: string) =>
-  isSingleUnitGraphemes(text) ? text.length : [...graphemeSegmenter.segment(text)].length;
-
-const getEdgeGraphemes = (word: string) => {
-  if (isSingleUnitGraphemes(word)) return [word[0], word[word.length - 1]];
-  const graphemes = Array.from(graphemeSegmenter.segment(word), (segment) => segment.segment);
-  return [graphemes[0], graphemes[graphemes.length - 1]];
+  return hasHyphen && hasSoftHyphen ? offsets.sort((left, right) => left - right) : offsets;
 };
 
 const createMeasureOnce = (measure: (text: string) => number, message: string) => {
@@ -90,10 +86,10 @@ const createMeasureOnce = (measure: (text: string) => number, message: string) =
 };
 
 const getFragments = (
-  word: string,
   wordWidth: number,
   offsets: readonly number[],
   explicitOffsets: ReadonlySet<number>,
+  letters: Float64Array,
   measurePiece: (start: number, end: number, hasHyphen: boolean) => number,
 ): WordFragments => {
   const count = offsets.length;
@@ -101,7 +97,6 @@ const getFragments = (
   const hyphenWidths = new Float64Array(count * count);
   const characters = new Float64Array(count * count);
   const isExplicit = offsets.map((offset) => explicitOffsets.has(offset));
-  const isSingleUnit = isSingleUnitGraphemes(word);
   for (let startIndex = 0; startIndex < count - 1; startIndex++) {
     for (let endIndex = startIndex + 1; endIndex < count; endIndex++) {
       const cell = startIndex * count + endIndex;
@@ -114,9 +109,7 @@ const getFragments = (
           ? widths[cell]
           : measurePiece(offsets[startIndex], offsets[endIndex], true);
       }
-      characters[cell] = isSingleUnit
-        ? offsets[endIndex] - offsets[startIndex]
-        : countGraphemes(word.slice(offsets[startIndex], offsets[endIndex]));
+      characters[cell] = letters[offsets[endIndex]] - letters[offsets[startIndex]];
     }
   }
   return {
@@ -178,6 +171,7 @@ export const prepare = <Style = undefined>(
     }
     return width;
   };
+  const countLetters = createLetterCounter(words);
   const spaceOffset = words.length > 1 ? starts[0] + words[0].length : 0;
   const space = measurePiece(" ", runs[runEnds.findIndex((end) => end > spaceOffset)]?.style);
   if (space <= 0) throw new InvalidInputError("Space width must be positive");
@@ -187,30 +181,32 @@ export const prepare = <Style = undefined>(
     const start = starts[wordIndex];
     const end = start + word.length;
     const width = measureSource(start, end, false);
-    const punctuation = TRAILING_PUNCTUATION.exec(word)?.[0];
+    const quote = OPENING_QUOTE.exec(word)?.[0] ?? "";
+    const punctuation = TRAILING_PUNCTUATION.exec(word.slice(quote.length))?.[0];
     if (punctuation) {
       endHangs[wordIndex] = Math.min(width, measureSource(end - punctuation.length, end, false));
     }
-    const quote = OPENING_QUOTE.exec(word)?.[0];
-    if (quote)
+    if (quote) {
       startHangs[wordIndex] = Math.min(width, measureSource(start, start + quote.length, false));
+    }
     widths[wordIndex + 1] = widths[wordIndex] + width;
-    characters[wordIndex + 1] = characters[wordIndex] + countGraphemes(word);
-    const explicitOffsets =
-      !(word.includes("-") || word.includes("\u2010")) || word.includes(NBSP)
-        ? []
-        : Array.from(word.matchAll(EXPLICIT_HYPHEN), (match) => match.index + 1);
-    if (explicitOffsets.length > 0) {
+    const breakOffsets = getBreakOffsets(word);
+    const letters = breakOffsets.length > 0 ? new Float64Array(word.length + 1) : undefined;
+    characters[wordIndex + 1] = characters[wordIndex] + countLetters(word, letters);
+    if (letters !== undefined) {
       hyphenation ??= Array.from<WordFragments | undefined>({ length: words.length });
       hyphenation[wordIndex] = getFragments(
-        word,
         width,
-        [0, ...explicitOffsets, word.length],
-        new Set(explicitOffsets),
+        [0, ...breakOffsets, word.length],
+        new Set(breakOffsets.filter((offset) => word[offset - 1] !== SOFT_HYPHEN)),
+        letters,
         (pieceStart, pieceEnd, hasHyphen) =>
           measureSource(start + pieceStart, start + pieceEnd, hasHyphen),
       );
     }
+  }
+  if (!Number.isFinite(widths[words.length])) {
+    throw new InvalidInputError("Paragraph width must be finite");
   }
   return {
     words,
@@ -233,27 +229,25 @@ export const addHyphenation = (
   hyphenate: (word: string, index: number) => readonly string[],
   measure: (text: string, index: number) => number,
 ): Prepared => {
+  const countLetters = createLetterCounter(prepared.words);
   const hyphenation = prepared.words.map((word, wordIndex) => {
     const existing = prepared.hyphenation?.[wordIndex];
-    if (word.includes(NBSP)) return existing;
-    const parts = hyphenate(word, wordIndex);
+    const parts =
+      NO_BREAK_SPACE.test(word) || word.includes(SOFT_HYPHEN) ? [word] : hyphenate(word, wordIndex);
     if (parts.length === 0 || parts.some((part) => part.length === 0) || parts.join("") !== word) {
       throw new InvalidInputError("Hyphenation must partition the source word");
     }
-    if (parts.length === 1) return existing;
+    const letters = parts.length > 1 ? new Float64Array(word.length + 1) : undefined;
+    countLetters(word, letters);
+    if (letters === undefined) return existing;
     const offsets = [0];
     let offset = 0;
     for (const part of parts) {
       offset += part.length;
       offsets.push(offset);
     }
-    if (!isSingleUnitGraphemes(word)) {
-      const boundaries = new Set(
-        Array.from(graphemeSegmenter.segment(word), (segment) => segment.index),
-      );
-      if (offsets.slice(1, -1).some((innerOffset) => !boundaries.has(innerOffset))) {
-        throw new InvalidInputError("Hyphenation must not split a grapheme");
-      }
+    if (offsets.some((innerOffset) => Number.isNaN(letters[innerOffset]))) {
+      throw new InvalidInputError("Hyphenation must not split a grapheme");
     }
     const explicitOffsets = new Set(
       existing?.offsets.filter((_offset, index) => existing.isExplicit?.[index]) ?? [],
@@ -263,12 +257,12 @@ export const addHyphenation = (
       "Invalid measured fragment width",
     );
     return getFragments(
-      word,
       prepared.widths[wordIndex + 1] - prepared.widths[wordIndex],
       explicitOffsets.size === 0
         ? offsets
         : [...new Set([...offsets, ...explicitOffsets])].sort((left, right) => left - right),
       explicitOffsets,
+      letters,
       (pieceStart, pieceEnd, hasHyphen) =>
         measurePiece(`${word.slice(pieceStart, pieceEnd)}${hasHyphen ? "-" : ""}`),
     );
@@ -282,6 +276,13 @@ export const addKerning = (
   measure: (text: string, wordIndex: number) => number,
 ): Prepared => {
   const kerning = new Float64Array(prepared.words.length);
+  let segmenter: Intl.Segmenter | undefined;
+  const getEdgeGraphemes = (word: string) => {
+    if (isPlain(word)) return [word[0], word[word.length - 1]];
+    segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    const graphemes = Array.from(segmenter.segment(word), (segment) => segment.segment);
+    return [graphemes[0], graphemes[graphemes.length - 1]];
+  };
   const measureText = (text: string, wordIndex: number) => {
     const width = measure(text, wordIndex);
     if (!isFiniteNonnegative(width)) throw new InvalidInputError("Invalid measured kerning width");
@@ -296,6 +297,9 @@ export const addKerning = (
       measureText(last, wordIndex - 1) -
       measureText(" ", wordIndex - 1) -
       measureText(first, wordIndex - 1);
+  }
+  if (!Number.isFinite(kerning[kerning.length - 1])) {
+    throw new InvalidInputError("Invalid measured kerning width");
   }
   return { ...prepared, kerning };
 };
@@ -316,8 +320,9 @@ export const addOpticalMargins = (
   };
   const hyphenation = prepared.words.map((word, wordIndex) => {
     const margins = measureEdges(word, wordIndex);
-    startProtrusions[wordIndex] = margins.start;
-    endProtrusions[wordIndex] = margins.end;
+    const width = prepared.widths[wordIndex + 1] - prepared.widths[wordIndex];
+    startProtrusions[wordIndex] = Math.min(width, margins.start);
+    endProtrusions[wordIndex] = Math.min(width, margins.end);
     const fragments = prepared.hyphenation?.[wordIndex];
     if (fragments === undefined) return undefined;
     return {

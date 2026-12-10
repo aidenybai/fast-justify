@@ -1,5 +1,5 @@
 import { getLineText, type Line, type Prepared } from "../src/index";
-import { countGraphemes } from "../src/prepare";
+import { countLetters } from "../src/letters";
 
 export interface Case {
   prepared: Prepared;
@@ -92,8 +92,8 @@ export const getRows = (host: Host, cases: Case[], lineStyle = ""): Row[] => {
     const line = innerLine.line;
     const predicted =
       line.naturalWidth +
-      (line.end - line.start - 1) * line.wordSpacing +
-      countGraphemes(innerLine.text) * line.letterSpacing;
+      (innerLine.text.match(/[ \u00a0]/g)?.length ?? 0) * line.wordSpacing +
+      countLetters(innerLine.text) * line.letterSpacing;
     return { line, text: innerLine.text, error: sizes[index] - predicted };
   });
 };

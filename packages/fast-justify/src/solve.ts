@@ -1,13 +1,13 @@
 import {
   createLine,
   fitLine,
-  getNatural,
   getOverflowCost,
   isClearlyTooLoose,
   isTooLoose,
-  type FragmentMetrics,
   type Line,
 } from "./fit";
+import { InvalidInputError } from "./errors";
+import { hasLeadingMark } from "./letters";
 import { getWidths, resolveOptions, type Measure, type Options } from "./options";
 import type { Prepared, WordFragments } from "./prepare";
 
@@ -30,6 +30,7 @@ interface Search {
   candidates: number;
 }
 
+const NBSP = "\u00a0";
 const FITNESS_CLASSES = 4;
 const ADJACENT_PENALTY = 100;
 const HYPHEN_PENALTY = 50;
@@ -39,33 +40,6 @@ const EXPLICIT_HYPHEN_PENALTY = 20;
 
 const getLineWidth = (widths: readonly number[], lineIndex: number) =>
   widths[Math.min(lineIndex, widths.length - 1)];
-
-const countRaggedLines = (prepared: Prepared, widths: readonly number[]) => {
-  let count = 0;
-  for (let start = 0; start < prepared.words.length; count++) {
-    let end = start + 1;
-    while (
-      end < prepared.words.length &&
-      prepared.widths[end + 1] - prepared.widths[start] + (end - start) * prepared.space <=
-        getLineWidth(widths, count)
-    ) {
-      end++;
-    }
-    start = end;
-  }
-  return count;
-};
-
-const getTargetLineCount = (
-  prepared: Prepared,
-  widths: readonly number[],
-  options: Options,
-  breakCount: number,
-) => {
-  const count =
-    options.lineCount === "ragged" ? countRaggedLines(prepared, widths) : (options.lineCount ?? 0);
-  return count <= breakCount ? count : 0;
-};
 
 const createSearch = (
   widths: readonly number[],
@@ -98,13 +72,6 @@ const hasFiniteCost = (costs: Float64Array, from: number, count: number) => {
   return false;
 };
 
-const isOpen = (search: Search, start: number, lineIndex: number) =>
-  hasFiniteCost(
-    search.costs,
-    start * search.stateCount + lineIndex * FITNESS_CLASSES,
-    FITNESS_CLASSES,
-  );
-
 const hasReachedEnd = (search: Search, lastBreak: number) =>
   hasFiniteCost(
     search.costs,
@@ -113,27 +80,21 @@ const hasReachedEnd = (search: Search, lastBreak: number) =>
   );
 
 const addCandidate = (
-  search: Search,
-  start: number,
-  end: number,
-  lineIndex: number,
+  costs: Float64Array,
+  previous: Int32Array,
+  base: number,
+  target: number,
   line: Line,
+  isContinued: boolean,
 ) => {
-  search.candidates++;
-  if (line.demerits === Infinity) return;
-  const base = start * search.stateCount + lineIndex * FITNESS_CLASSES;
-  const target =
-    end * search.stateCount +
-    Math.min(lineIndex + 1, search.lineCount - 1) * FITNESS_CLASSES +
-    line.fitness;
   for (let fitness = 0; fitness < FITNESS_CLASSES; fitness++) {
     const cost =
-      search.costs[base + fitness] +
+      costs[base + fitness] +
       line.demerits +
-      (start > 0 && Math.abs(fitness - line.fitness) > 1 ? ADJACENT_PENALTY : 0);
-    if (cost < search.costs[target]) {
-      search.costs[target] = cost;
-      search.previous[target] = base + fitness;
+      (isContinued && Math.abs(fitness - line.fitness) > 1 ? ADJACENT_PENALTY : 0);
+    if (cost < costs[target]) {
+      costs[target] = cost;
+      previous[target] = base + fitness;
     }
   }
 };
@@ -180,6 +141,12 @@ const traceLayout = (
   };
 };
 
+const countNoBreakSpaces = (word: string) => {
+  let count = 0;
+  for (let index = word.indexOf(NBSP); index >= 0; index = word.indexOf(NBSP, index + 1)) count++;
+  return count;
+};
+
 const hasMonotoneWidths = (prepared: Prepared, options: Options) => {
   if (!(prepared.space * (1 - options.shrink) >= options.letterSpacing)) return false;
   const kerning = prepared.kerning;
@@ -193,7 +160,10 @@ const hasMonotoneWidths = (prepared: Prepared, options: Options) => {
   for (let wordIndex = 0; wordIndex < prepared.words.length; wordIndex++) {
     const width = prepared.widths[wordIndex + 1] - prepared.widths[wordIndex];
     const characters = prepared.characters[wordIndex + 1] - prepared.characters[wordIndex];
-    if (!(width >= characters * options.letterSpacing)) return false;
+    const shrinkableSpaces = countNoBreakSpaces(prepared.words[wordIndex]) * prepared.space;
+    if (!(width >= characters * options.letterSpacing + shrinkableSpaces * options.shrink)) {
+      return false;
+    }
   }
   return true;
 };
@@ -256,11 +226,6 @@ const hasMonotoneFragments = (
   return true;
 };
 
-const getMaxOpening = (prepared: Prepared, options: Options) =>
-  prepared.startProtrusions
-    ? prepared.startProtrusions.reduce((max, value) => Math.max(max, value * options.protrusion), 0)
-    : prepared.startHangs.reduce((max, value) => Math.max(max, value * options.hangQuotes), 0);
-
 interface Reach {
   widest: number;
   narrowest: number;
@@ -285,54 +250,25 @@ const isBeyondReach = (
   );
 };
 
-const getMaxFragmentOpening = (
-  hyphenation: readonly (WordFragments | undefined)[] | undefined,
-  options: Options,
-) => {
-  let maxOpening = 0;
-  if (hyphenation === undefined) return maxOpening;
-  for (const fragments of hyphenation) {
-    const startProtrusions = fragments?.startProtrusions;
-    if (startProtrusions === undefined) continue;
-    for (let index = 0; index < startProtrusions.length; index++) {
-      maxOpening = Math.max(maxOpening, startProtrusions[index] * options.protrusion);
-    }
-  }
-  return maxOpening;
-};
-
 interface BreakGraph {
-  prepared: Prepared;
   lastBreak: number;
+  /** The word a line starting at each break begins in. */
   words: Int32Array;
   parts: Int32Array;
   offsets: Int32Array;
   isExplicit: Uint8Array;
-  heads: Float64Array;
-  headCharacters: Float64Array;
-  tails: Float64Array;
-  tailCharacters: Float64Array;
+  /** The word a line ending at each break ends in. */
+  lastWords: Int32Array;
+  startNaturals: Float64Array;
+  endNaturals: Float64Array;
+  startCharacters: Float64Array;
+  endCharacters: Float64Array;
+  startSpaces: Float64Array;
+  endSpaces: Float64Array;
 }
 
-const getPieceCell = (fragments: WordFragments, startIndex: number, endIndex: number) =>
+const getCell = (fragments: WordFragments, startIndex: number, endIndex: number) =>
   startIndex * fragments.offsets.length + endIndex;
-
-const getHead = (prepared: Prepared, wordIndex: number, partIndex: number) => {
-  const fragments = prepared.hyphenation?.[wordIndex];
-  return fragments === undefined
-    ? prepared.widths[wordIndex + 1] - prepared.widths[wordIndex]
-    : fragments.widths[getPieceCell(fragments, partIndex, fragments.offsets.length - 1)];
-};
-
-const countHeadCharacters = (prepared: Prepared, wordIndex: number, partIndex: number) => {
-  const fragments = prepared.hyphenation?.[wordIndex];
-  return fragments === undefined
-    ? prepared.characters[wordIndex + 1] - prepared.characters[wordIndex]
-    : fragments.characters[getPieceCell(fragments, partIndex, fragments.offsets.length - 1)];
-};
-
-const getLastWord = (graph: BreakGraph, node: number) =>
-  graph.offsets[node] > 0 ? graph.words[node] : graph.words[node] - 1;
 
 const createBreakGraph = (prepared: Prepared): BreakGraph => {
   const hyphenation = prepared.hyphenation;
@@ -342,193 +278,225 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
     const fragments = hyphenation[wordIndex];
     if (fragments !== undefined) lastBreak += fragments.offsets.length - 2;
   }
-  const pieceCount = lastBreak > wordCount ? lastBreak + 1 : 0;
+  const size = lastBreak + 1;
   const graph: BreakGraph = {
-    prepared,
     lastBreak,
-    words: new Int32Array(lastBreak + 1),
-    parts: new Int32Array(lastBreak + 1),
-    offsets: new Int32Array(lastBreak + 1),
-    isExplicit: new Uint8Array(lastBreak + 1),
-    heads: new Float64Array(pieceCount),
-    headCharacters: new Float64Array(pieceCount),
-    tails: new Float64Array(pieceCount),
-    tailCharacters: new Float64Array(pieceCount),
+    words: new Int32Array(size),
+    parts: new Int32Array(size),
+    offsets: new Int32Array(size),
+    isExplicit: new Uint8Array(size),
+    lastWords: new Int32Array(size),
+    startNaturals: new Float64Array(size),
+    endNaturals: new Float64Array(size),
+    startCharacters: new Float64Array(size),
+    endCharacters: new Float64Array(size),
+    startSpaces: new Float64Array(size),
+    endSpaces: new Float64Array(size),
   };
-  let node = 1;
+  const widths = prepared.widths;
+  const characters = prepared.characters;
+  const kerning = prepared.kerning;
+  let node = 0;
+  let noBreakSpaces = 0;
+  let leadingMarks = 0;
   for (let wordIndex = 0; wordIndex < wordCount; wordIndex++) {
+    const word = prepared.words[wordIndex];
+    const kern = kerning === undefined ? 0 : kerning[wordIndex];
+    const spacesBefore = wordIndex + noBreakSpaces;
+    if (word.includes(NBSP)) noBreakSpaces += countNoBreakSpaces(word);
+    if (hasLeadingMark(word)) leadingMarks++;
+    const charactersBefore = characters[wordIndex] + wordIndex - leadingMarks;
+    graph.startNaturals[node] = widths[wordIndex] + kern;
+    graph.startCharacters[node] = charactersBefore;
+    graph.startSpaces[node] = spacesBefore;
+    node++;
     const fragments = hyphenation?.[wordIndex];
-    for (let partIndex = 1; fragments && partIndex < fragments.offsets.length - 1; partIndex++) {
+    const count = fragments === undefined ? 0 : fragments.offsets.length;
+    for (let partIndex = 1; fragments !== undefined && partIndex < count - 1; partIndex++) {
+      const isExplicit = fragments.isExplicit?.[partIndex] ? 1 : 0;
+      const head = getCell(fragments, partIndex, count - 1);
+      const tail = getCell(fragments, 0, partIndex);
       graph.words[node] = wordIndex;
+      graph.lastWords[node] = wordIndex;
       graph.parts[node] = partIndex;
       graph.offsets[node] = fragments.offsets[partIndex];
-      graph.isExplicit[node] = fragments.isExplicit?.[partIndex] ? 1 : 0;
+      graph.isExplicit[node] = isExplicit;
+      graph.startNaturals[node] = widths[wordIndex + 1] - fragments.widths[head] + kern;
+      graph.startCharacters[node] =
+        characters[wordIndex + 1] - fragments.characters[head] + wordIndex - leadingMarks;
+      graph.startSpaces[node] = spacesBefore;
+      graph.endNaturals[node] = widths[wordIndex] + fragments.hyphenWidths[tail] + kern;
+      graph.endCharacters[node] = charactersBefore + fragments.characters[tail] + 1 - isExplicit;
+      graph.endSpaces[node] = spacesBefore;
       node++;
     }
     graph.words[node] = wordIndex + 1;
-    node++;
-  }
-  for (let index = 0; index < pieceCount; index++) {
-    if (index < lastBreak) {
-      graph.heads[index] = getHead(prepared, graph.words[index], graph.parts[index]);
-      graph.headCharacters[index] = countHeadCharacters(
-        prepared,
-        graph.words[index],
-        graph.parts[index],
-      );
-    }
-    if (index === 0) continue;
-    const lastWord = getLastWord(graph, index);
-    const fragments = hyphenation?.[lastWord];
-    if (graph.offsets[index] === 0 || fragments === undefined) {
-      graph.tails[index] = getHead(prepared, lastWord, 0);
-      graph.tailCharacters[index] = countHeadCharacters(prepared, lastWord, 0);
-      continue;
-    }
-    const cell = getPieceCell(fragments, 0, graph.parts[index]);
-    graph.tails[index] = fragments.hyphenWidths[cell];
-    graph.tailCharacters[index] = fragments.characters[cell] + 1 - graph.isExplicit[index];
+    graph.lastWords[node] = wordIndex;
+    graph.endNaturals[node] = widths[wordIndex + 1] + kern;
+    graph.endCharacters[node] = characters[wordIndex + 1] + wordIndex - leadingMarks;
+    graph.endSpaces[node] = wordIndex + noBreakSpaces;
   }
   return graph;
 };
 
-const setPieceExtent = (
-  graph: BreakGraph,
-  start: number,
-  end: number,
-  metrics: FragmentMetrics,
-) => {
-  const prepared = graph.prepared;
-  const firstWord = graph.words[start];
-  const lastWord = getLastWord(graph, end);
-  const fragments = prepared.hyphenation?.[firstWord];
-  if (firstWord === lastWord && fragments !== undefined) {
-    const hasHyphen = graph.offsets[end] > 0;
-    const cell = getPieceCell(
-      fragments,
-      graph.parts[start],
-      hasHyphen ? graph.parts[end] : fragments.offsets.length - 1,
-    );
-    metrics.naturalWidth = hasHyphen ? fragments.hyphenWidths[cell] : fragments.widths[cell];
-    metrics.characters = fragments.characters[cell] + (hasHyphen ? 1 - graph.isExplicit[end] : 0);
-    return;
-  }
-  const gaps = lastWord - firstWord;
-  metrics.characters =
-    graph.headCharacters[start] +
-    prepared.characters[lastWord] -
-    prepared.characters[firstWord + 1] +
-    graph.tailCharacters[end] +
-    gaps;
-  metrics.naturalWidth =
-    graph.heads[start] +
-    prepared.widths[lastWord] -
-    prepared.widths[firstWord + 1] +
-    graph.tails[end] +
-    gaps * prepared.space;
-  if (prepared.kerning !== undefined) {
-    metrics.naturalWidth += prepared.kerning[lastWord] - prepared.kerning[firstWord];
-  }
-};
-
-const setExtent = (graph: BreakGraph, start: number, end: number, metrics: FragmentMetrics) => {
-  if (graph.offsets[start] > 0 || graph.offsets[end] > 0) {
-    setPieceExtent(graph, start, end, metrics);
-    return;
-  }
-  const prepared = graph.prepared;
-  const firstWord = graph.words[start];
-  const gaps = graph.words[end] - 1 - firstWord;
-  metrics.characters =
-    prepared.characters[graph.words[end]] - prepared.characters[firstWord] + gaps;
-  metrics.naturalWidth = getNatural(prepared, firstWord, graph.words[end], gaps);
-};
-
-const fitCandidate = (
-  graph: BreakGraph,
-  start: number,
-  end: number,
-  width: number,
-  options: Options,
-  scratch: Line,
-  metrics: FragmentMetrics,
-  isEmergency: boolean,
-) => {
-  const prepared = graph.prepared;
-  const firstWord = graph.words[start];
-  const lastWord = getLastWord(graph, end);
-  const startOffset = graph.offsets[start];
-  const endOffset = graph.offsets[end];
-  if (startOffset === 0 && endOffset === 0) {
-    const line = fitLine(prepared, firstWord, lastWord + 1, width, options, scratch, isEmergency);
-    line.startOffset = undefined;
-    line.endOffset = undefined;
-    line.isHyphenated = false;
-    return line;
-  }
-  setPieceExtent(graph, start, end, metrics);
-  metrics.isLast = end === graph.lastBreak;
-  metrics.isContinued = start > 0;
-  metrics.endHang = endOffset > 0 ? 0 : prepared.endHangs[lastWord];
-  metrics.startHang = startOffset > 0 ? 0 : prepared.startHangs[firstWord];
-  metrics.startProtrusion =
-    startOffset > 0
-      ? prepared.hyphenation?.[firstWord]?.startProtrusions?.[graph.parts[start]]
-      : prepared.startProtrusions?.[firstWord];
-  metrics.endProtrusion =
-    endOffset > 0
-      ? prepared.hyphenation?.[lastWord]?.hyphenProtrusion
-      : prepared.endProtrusions?.[lastWord];
-  const line = fitLine(
-    prepared,
-    firstWord,
-    lastWord + 1,
-    width,
-    options,
-    scratch,
-    isEmergency,
-    metrics,
+const getPieceCell = (graph: BreakGraph, fragments: WordFragments, start: number, end: number) =>
+  getCell(
+    fragments,
+    graph.parts[start],
+    graph.offsets[end] > 0 ? graph.parts[end] : fragments.offsets.length - 1,
   );
-  const isGenerated = endOffset > 0 && graph.isExplicit[end] === 0;
-  const isAfterGeneratedHyphen = startOffset > 0 && graph.isExplicit[start] === 0;
-  line.startOffset = startOffset > 0 ? startOffset : undefined;
-  line.endOffset = endOffset > 0 ? endOffset : undefined;
-  line.isHyphenated = isGenerated;
-  line.demerits += isGenerated
-    ? HYPHEN_PENALTY + (isAfterGeneratedHyphen ? CONSECUTIVE_HYPHEN_PENALTY : 0)
-    : endOffset > 0
-      ? EXPLICIT_HYPHEN_PENALTY
-      : line.isLast && isAfterGeneratedHyphen
-        ? FINAL_HYPHEN_PENALTY
-        : 0;
-  return line;
+
+const getPieceNatural = (prepared: Prepared, graph: BreakGraph, start: number, end: number) => {
+  const fragments = prepared.hyphenation?.[graph.words[start]];
+  if (fragments === undefined) return 0;
+  const cell = getPieceCell(graph, fragments, start, end);
+  return graph.offsets[end] > 0 ? fragments.hyphenWidths[cell] : fragments.widths[cell];
+};
+
+const getNatural = (prepared: Prepared, graph: BreakGraph, start: number, end: number) => {
+  const gaps = graph.lastWords[end] - graph.words[start];
+  return gaps === 0 && graph.offsets[start] + graph.offsets[end] > 0
+    ? getPieceNatural(prepared, graph, start, end)
+    : graph.endNaturals[end] - graph.startNaturals[start] + gaps * prepared.space;
+};
+
+const countCharacters = (prepared: Prepared, graph: BreakGraph, start: number, end: number) =>
+  graph.lastWords[end] === graph.words[start] && graph.offsets[start] + graph.offsets[end] > 0
+    ? countPieceCharacters(prepared, graph, start, end)
+    : graph.endCharacters[end] - graph.startCharacters[start];
+
+const countRaggedLines = (prepared: Prepared, graph: BreakGraph, widths: readonly number[]) => {
+  let count = 0;
+  for (let start = 0; start < graph.lastBreak; count++) {
+    let end = start + 1;
+    while (
+      end < graph.lastBreak &&
+      getNatural(prepared, graph, start, end + 1) <= getLineWidth(widths, count)
+    ) {
+      end++;
+    }
+    start = end;
+  }
+  return count;
+};
+
+const getTargetLineCount = (
+  prepared: Prepared,
+  graph: BreakGraph,
+  widths: readonly number[],
+  options: Options,
+) => {
+  const count =
+    options.lineCount === "ragged"
+      ? countRaggedLines(prepared, graph, widths)
+      : (options.lineCount ?? 0);
+  return count <= graph.lastBreak ? count : 0;
+};
+
+const countPieceCharacters = (
+  prepared: Prepared,
+  graph: BreakGraph,
+  start: number,
+  end: number,
+) => {
+  const fragments = prepared.hyphenation?.[graph.words[start]];
+  if (fragments === undefined) return 0;
+  return (
+    fragments.characters[getPieceCell(graph, fragments, start, end)] +
+    (graph.offsets[end] > 0 ? 1 - graph.isExplicit[end] : 0)
+  );
+};
+
+const getStartHangs = (prepared: Prepared, graph: BreakGraph, options: Options) => {
+  const hangs = new Float64Array(graph.lastBreak + 1);
+  for (let index = 0; index < graph.lastBreak; index++) {
+    const firstWord = graph.words[index];
+    const isPiece = graph.offsets[index] > 0;
+    hangs[index] = Math.max(
+      (isPiece ? 0 : prepared.startHangs[firstWord]) * options.hangQuotes,
+      ((isPiece
+        ? prepared.hyphenation?.[firstWord]?.startProtrusions?.[graph.parts[index]]
+        : prepared.startProtrusions?.[firstWord]) ?? 0) * options.protrusion,
+    );
+  }
+  return hangs;
+};
+
+const getEndHangs = (prepared: Prepared, graph: BreakGraph, options: Options) => {
+  const hangs = new Float64Array(graph.lastBreak + 1);
+  for (let index = 1; index <= graph.lastBreak; index++) {
+    const lastWord = graph.lastWords[index];
+    const isPiece = graph.offsets[index] > 0;
+    hangs[index] = Math.max(
+      (isPiece ? 0 : prepared.endHangs[lastWord]) * options.hangPunctuation,
+      ((isPiece
+        ? prepared.hyphenation?.[lastWord]?.hyphenProtrusion
+        : prepared.endProtrusions?.[lastWord]) ?? 0) * options.protrusion,
+    );
+  }
+  return hangs;
+};
+
+const getHyphenPenalty = (graph: BreakGraph, start: number, end: number) => {
+  const isAfterHyphen = graph.offsets[start] > 0;
+  if (graph.offsets[end] === 0)
+    return end === graph.lastBreak && isAfterHyphen ? FINAL_HYPHEN_PENALTY : 0;
+  return (
+    (graph.isExplicit[end] === 0 ? HYPHEN_PENALTY : EXPLICIT_HYPHEN_PENALTY) +
+    (isAfterHyphen ? CONSECUTIVE_HYPHEN_PENALTY : 0)
+  );
+};
+
+const getWidestHang = (hangs: Float64Array) => {
+  let widest = 0;
+  for (let index = 0; index < hangs.length; index++) widest = Math.max(widest, hangs[index]);
+  return widest;
 };
 
 export const createSolver = (prepared: Prepared, options: Options) => {
   const graph = createBreakGraph(prepared);
   const lastBreak = graph.lastBreak;
+  const startSpaces = graph.startSpaces;
+  const endSpaces = graph.endSpaces;
+  const space = prepared.space;
+  const startHangs = getStartHangs(prepared, graph, options);
+  const endHangs = getEndHangs(prepared, graph, options);
   const scratch = createLine();
-  const metrics: FragmentMetrics = {
-    naturalWidth: 0,
-    characters: 0,
-    isLast: false,
-    isContinued: false,
-    endHang: 0,
-    startHang: 0,
-    startProtrusion: undefined,
-    endProtrusion: undefined,
-  };
-  const maxOpening = Math.max(
-    getMaxOpening(prepared, options),
-    getMaxFragmentOpening(prepared.hyphenation, options),
-  );
+  const maxOpening = getWidestHang(startHangs);
   const isMonotone =
     hasMonotoneWidths(prepared, options) && hasMonotoneFragments(prepared.hyphenation, options);
   const reachable = new Int32Array(lastBreak + 1);
+  const fitCandidate = (
+    start: number,
+    end: number,
+    width: number,
+    natural: number,
+    characters: number,
+    isEmergency: boolean,
+  ) => {
+    const line = fitLine(
+      scratch,
+      width,
+      natural,
+      characters,
+      endSpaces[end] - startSpaces[start],
+      endHangs[end],
+      startHangs[start],
+      end === lastBreak,
+      start > 0,
+      space,
+      options,
+      isEmergency,
+    );
+    if (graph.offsets[start] + graph.offsets[end] > 0) {
+      line.demerits += getHyphenPenalty(graph, start, end);
+    }
+    return line;
+  };
   return (widths: readonly number[]): Layout => {
     const search = createSearch(
       widths,
-      getTargetLineCount(prepared, widths, options, lastBreak),
+      getTargetLineCount(prepared, graph, widths, options),
       lastBreak,
     );
     const reach: Reach = {
@@ -537,31 +505,34 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       maxOpening,
       isRejecting: false,
     };
+    const costs = search.costs;
+    const previous = search.previous;
+    const stateCount = search.stateCount;
+    const lineCount = search.lineCount;
+    const openLineCount = search.openLineCount;
+    const narrowest = reach.narrowest;
     const runPass = (isEmergency: boolean) => {
-      reach.isRejecting = !isEmergency && options.mode === "balanced";
+      const isRejecting = !isEmergency && options.mode === "balanced";
+      reach.isRejecting = isRejecting;
       resetSearch(search);
+      let candidates = 0;
       let reachableCount = 1;
       let looseFrom = 1;
       reachable[0] = 0;
       for (let end = 1; end <= lastBreak; end++) {
-        const isSkippingLoose = reach.isRejecting && end < lastBreak;
-        const lastWord = getLastWord(graph, end);
+        const isSkippingLoose = isRejecting && end < lastBreak;
         if (isSkippingLoose && isMonotone) {
-          while (looseFrom < reachableCount) {
-            const start = reachable[looseFrom];
-            setExtent(graph, start, end, metrics);
-            if (
-              isClearlyTooLoose(
-                prepared,
-                lastWord - graph.words[start],
-                metrics.naturalWidth,
-                metrics.characters,
-                reach.narrowest,
-                options,
-              )
-            ) {
-              break;
-            }
+          while (
+            looseFrom < reachableCount &&
+            !isClearlyTooLoose(
+              space,
+              endSpaces[end] - startSpaces[reachable[looseFrom]],
+              getNatural(prepared, graph, reachable[looseFrom], end),
+              countCharacters(prepared, graph, reachable[looseFrom], end),
+              narrowest,
+              options,
+            )
+          ) {
             looseFrom++;
           }
         } else {
@@ -569,53 +540,79 @@ export const createSolver = (prepared: Prepared, options: Options) => {
         }
         for (let index = looseFrom - 1; index >= 0; index--) {
           const start = reachable[index];
-          if (isSkippingLoose) {
-            setExtent(graph, start, end, metrics);
-            if (
-              isTooLoose(
-                prepared,
-                lastWord - graph.words[start],
-                metrics.naturalWidth,
-                metrics.characters,
-                reach.narrowest,
-                options,
-              )
-            ) {
-              continue;
-            }
+          const natural = getNatural(prepared, graph, start, end);
+          const characters = countCharacters(prepared, graph, start, end);
+          if (
+            isSkippingLoose &&
+            isTooLoose(
+              space,
+              endSpaces[end] - startSpaces[start],
+              natural,
+              characters,
+              narrowest,
+              options,
+            )
+          ) {
+            continue;
           }
           let line: Line | undefined;
-          for (let lineIndex = 0; lineIndex < search.openLineCount; lineIndex++) {
-            if (search.lineCount > 1 && !isOpen(search, start, lineIndex)) continue;
+          for (let lineIndex = 0; lineIndex < openLineCount; lineIndex++) {
+            const base = start * stateCount + lineIndex * FITNESS_CLASSES;
+            if (lineCount > 1 && !hasFiniteCost(costs, base, FITNESS_CLASSES)) continue;
             line = fitCandidate(
-              graph,
               start,
               end,
               getLineWidth(widths, lineIndex),
-              options,
-              scratch,
-              metrics,
+              natural,
+              characters,
               isEmergency,
             );
-            addCandidate(search, start, end, lineIndex, line);
+            candidates++;
+            if (line.demerits === Infinity) continue;
+            addCandidate(
+              costs,
+              previous,
+              base,
+              end * stateCount +
+                Math.min(lineIndex + 1, lineCount - 1) * FITNESS_CLASSES +
+                line.fitness,
+              line,
+              start > 0,
+            );
           }
           if (line === undefined) continue;
           if (index > 0 && isMonotone && isBeyondReach(search, options, line, start, end, reach)) {
-            if (reach.isRejecting || search.lineCount <= 2) break;
+            if (isRejecting || lineCount <= 2) break;
             index = 1;
           }
         }
-        if (hasFiniteCost(search.costs, end * search.stateCount, search.stateCount)) {
+        if (hasFiniteCost(costs, end * stateCount, stateCount)) {
           reachable[reachableCount++] = end;
         }
       }
+      search.candidates += candidates;
       return hasReachedEnd(search, lastBreak);
     };
     const isEmergency = !runPass(false);
-    if (isEmergency) runPass(true);
-    return traceLayout(search, lastBreak, (start, end, width) =>
-      fitCandidate(graph, start, end, width, options, scratch, metrics, isEmergency),
-    );
+    if (isEmergency && !runPass(true)) {
+      throw new InvalidInputError("Measurements are too large to score");
+    }
+    return traceLayout(search, lastBreak, (start, end, width) => {
+      const line = fitCandidate(
+        start,
+        end,
+        width,
+        getNatural(prepared, graph, start, end),
+        countCharacters(prepared, graph, start, end),
+        isEmergency,
+      );
+      line.start = graph.words[start];
+      line.end = graph.lastWords[end] + 1;
+      line.startOffset = graph.offsets[start] > 0 ? graph.offsets[start] : undefined;
+      line.endOffset = graph.offsets[end] > 0 ? graph.offsets[end] : undefined;
+      line.isHyphenated = graph.offsets[end] > 0 && graph.isExplicit[end] === 0;
+      return line;
+    });
   };
 };
 

@@ -1,6 +1,7 @@
 import type { Line } from "./fit";
+import { countLetters } from "./letters";
 import { resolveOptions, type Options } from "./options";
-import { countGraphemes, type Prepared } from "./prepare";
+import type { Prepared } from "./prepare";
 import { InvalidInputError } from "./errors";
 import { createSolver, getLineText } from "./solve";
 
@@ -37,9 +38,12 @@ export const getStaticSpacing = (
   };
 };
 
+const WORD_SPACE = /[ \u00a0]/g;
+
 const getStaticLine = (prepared: Prepared, line: Line, options: Options): StaticLine => {
-  const gaps = line.end - line.start - 1;
-  const characters = countGraphemes(getLineText(prepared, line));
+  const text = getLineText(prepared, line);
+  const gaps = text.match(WORD_SPACE)?.length ?? 0;
+  const characters = countLetters(text);
   const loose = gaps * prepared.space * options.stretch + characters * options.letterSpacing;
   const tight = gaps * prepared.space * options.shrink + characters * options.letterSpacing;
   const natural = formatNumber(line.naturalWidth - line.endHang - line.startHang);
