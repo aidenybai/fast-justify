@@ -456,6 +456,13 @@ const getWidestHang = (hangs: Float64Array) => {
 export const createSolver = (prepared: Prepared, options: Options) => {
   const graph = createBreakGraph(prepared);
   const lastBreak = graph.lastBreak;
+  const words = graph.words;
+  const lastWords = graph.lastWords;
+  const offsets = graph.offsets;
+  const startNaturals = graph.startNaturals;
+  const endNaturals = graph.endNaturals;
+  const startCharacters = graph.startCharacters;
+  const endCharacters = graph.endCharacters;
   const startSpaces = graph.startSpaces;
   const endSpaces = graph.endSpaces;
   const space = prepared.space;
@@ -521,18 +528,31 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       reachable[0] = 0;
       for (let end = 1; end <= lastBreak; end++) {
         const isSkippingLoose = isRejecting && end < lastBreak;
+        const lastWord = lastWords[end];
+        const endNatural = endNaturals[end];
+        const endCharacter = endCharacters[end];
+        const endSpace = endSpaces[end];
         if (isSkippingLoose && isMonotone) {
-          while (
-            looseFrom < reachableCount &&
-            !isClearlyTooLoose(
-              space,
-              endSpaces[end] - startSpaces[reachable[looseFrom]],
-              getNatural(prepared, graph, reachable[looseFrom], end),
-              countCharacters(prepared, graph, reachable[looseFrom], end),
-              narrowest,
-              options,
-            )
-          ) {
+          while (looseFrom < reachableCount) {
+            const start = reachable[looseFrom];
+            const gaps = lastWord - words[start];
+            const isPiece = gaps === 0 && offsets[start] + offsets[end] > 0;
+            if (
+              isClearlyTooLoose(
+                space,
+                endSpace - startSpaces[start],
+                isPiece
+                  ? getPieceNatural(prepared, graph, start, end)
+                  : endNatural - startNaturals[start] + gaps * space,
+                isPiece
+                  ? countPieceCharacters(prepared, graph, start, end)
+                  : endCharacter - startCharacters[start],
+                narrowest,
+                options,
+              )
+            ) {
+              break;
+            }
             looseFrom++;
           }
         } else {
@@ -540,13 +560,19 @@ export const createSolver = (prepared: Prepared, options: Options) => {
         }
         for (let index = looseFrom - 1; index >= 0; index--) {
           const start = reachable[index];
-          const natural = getNatural(prepared, graph, start, end);
-          const characters = countCharacters(prepared, graph, start, end);
+          const gaps = lastWord - words[start];
+          const isPiece = gaps === 0 && offsets[start] + offsets[end] > 0;
+          const natural = isPiece
+            ? getPieceNatural(prepared, graph, start, end)
+            : endNatural - startNaturals[start] + gaps * space;
+          const characters = isPiece
+            ? countPieceCharacters(prepared, graph, start, end)
+            : endCharacter - startCharacters[start];
           if (
             isSkippingLoose &&
             isTooLoose(
               space,
-              endSpaces[end] - startSpaces[start],
+              endSpace - startSpaces[start],
               natural,
               characters,
               narrowest,
