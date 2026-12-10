@@ -501,6 +501,24 @@ describe("fast-justify's layout contract", () => {
     }
   });
 
+  it("rejects null options instead of using the defaults", () => {
+    const prepared = prepare("one two three", measure);
+    for (const policy of [
+      { stretch: null },
+      { shrink: null },
+      { mode: null },
+      { letterSpacing: null },
+      { hangPunctuation: null },
+      { hangQuotes: null },
+      { protrusion: null },
+      { lastLineFill: null },
+      { lineCount: null },
+    ]) {
+      // @ts-expect-error -- null is not an option value
+      expect(() => breakLines(prepared, 100, policy)).toThrow(RangeError);
+    }
+  });
+
   it("handles empty paragraphs and rejects invalid dimensions or policies", () => {
     const prepared = prepare(" \n\t", measure);
     expect(breakLines(prepared, 100)).toEqual({ lines: [], demerits: 0, candidates: 0 });

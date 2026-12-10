@@ -29,4 +29,6 @@ it("applies custom limits and rejects invalid ones", () => {
   expect(createHyphenator({ minLeft: 3 })("información")).toEqual(["infor", "ma", "ción"]);
   expect(createHyphenator({ minWordLength: 12 })("información")).toEqual(["información"]);
   expect(() => createHyphenator({ minRight: 0 })).toThrow(InvalidInputError);
+  // @ts-expect-error -- null is not a limit
+  expect(() => createHyphenator({ minWordLength: null })).toThrow(InvalidInputError);
 });

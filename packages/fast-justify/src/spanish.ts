@@ -21,9 +21,9 @@ const SPANISH = compilePatterns({
 /** A `hyphenate` callback for `addHyphenation`, with Liang's algorithm and TeX's Spanish patterns. */
 export const createHyphenator = (options: SpanishOptions = {}): ((word: string) => string[]) =>
   createPatternHyphenator(SPANISH, {
-    minWordLength: options.minWordLength ?? 4,
-    minLeft: options.minLeft ?? 2,
-    minRight: options.minRight ?? 2,
+    minWordLength: options.minWordLength === undefined ? 4 : options.minWordLength,
+    minLeft: options.minLeft === undefined ? 2 : options.minLeft,
+    minRight: options.minRight === undefined ? 2 : options.minRight,
   });
 
 /** Hyphenate a Spanish word with TeX's defaults. */

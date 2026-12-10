@@ -21,4 +21,6 @@ it("keeps punctuation on the edge fragments and applies custom limits", () => {
   expect(hyphenate("«caballeiro»,")).toEqual(["«ca", "ba", "llei", "ro»,"]);
   expect(createHyphenator({ minRight: 3 })("caballeiro")).toEqual(["ca", "ba", "lleiro"]);
   expect(() => createHyphenator({ minLeft: 1.5 })).toThrow(InvalidInputError);
+  // @ts-expect-error -- null is not a limit
+  expect(() => createHyphenator({ minRight: null })).toThrow(InvalidInputError);
 });

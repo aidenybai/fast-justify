@@ -21,9 +21,9 @@ const GALICIAN = compilePatterns({
 /** A `hyphenate` callback for `addHyphenation`, with Liang's algorithm and TeX's Galician patterns. */
 export const createHyphenator = (options: GalicianOptions = {}): ((word: string) => string[]) =>
   createPatternHyphenator(GALICIAN, {
-    minWordLength: options.minWordLength ?? 4,
-    minLeft: options.minLeft ?? 2,
-    minRight: options.minRight ?? 2,
+    minWordLength: options.minWordLength === undefined ? 4 : options.minWordLength,
+    minLeft: options.minLeft === undefined ? 2 : options.minLeft,
+    minRight: options.minRight === undefined ? 2 : options.minRight,
   });
 
 /** Hyphenate a Galician word with TeX's defaults. */

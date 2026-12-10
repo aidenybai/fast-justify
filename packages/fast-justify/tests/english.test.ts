@@ -39,6 +39,8 @@ it("keeps punctuation on the edge fragments and leaves code, numbers and short w
   }
   expect(createHyphenator({ minLeft: 3, minRight: 4 })("hyphenation")).toEqual(["hyphen", "ation"]);
   expect(createHyphenator({ minWordLength: 12 })("hyphenation")).toEqual(["hyphenation"]);
+  // @ts-expect-error -- null is not a limit
+  expect(() => createHyphenator({ minLeft: null })).toThrow(RangeError);
 });
 
 it("plugs into addHyphenation, so a narrow column can break inside words", () => {

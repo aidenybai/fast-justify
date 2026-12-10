@@ -57,14 +57,19 @@ export const resolveOptions = (policy: Partial<Options>): Options => {
     if (!OPTION_KEYS.has(key)) throw new InvalidInputError(`Unknown option: ${key}`);
   }
   const options: Options = {
-    stretch: policy.stretch ?? defaultOptions.stretch,
-    shrink: policy.shrink ?? defaultOptions.shrink,
-    mode: policy.mode ?? defaultOptions.mode,
-    letterSpacing: policy.letterSpacing ?? defaultOptions.letterSpacing,
-    hangPunctuation: policy.hangPunctuation ?? defaultOptions.hangPunctuation,
-    hangQuotes: policy.hangQuotes ?? defaultOptions.hangQuotes,
-    protrusion: policy.protrusion ?? defaultOptions.protrusion,
-    lastLineFill: policy.lastLineFill ?? defaultOptions.lastLineFill,
+    stretch: policy.stretch === undefined ? defaultOptions.stretch : policy.stretch,
+    shrink: policy.shrink === undefined ? defaultOptions.shrink : policy.shrink,
+    mode: policy.mode === undefined ? defaultOptions.mode : policy.mode,
+    letterSpacing:
+      policy.letterSpacing === undefined ? defaultOptions.letterSpacing : policy.letterSpacing,
+    hangPunctuation:
+      policy.hangPunctuation === undefined
+        ? defaultOptions.hangPunctuation
+        : policy.hangPunctuation,
+    hangQuotes: policy.hangQuotes === undefined ? defaultOptions.hangQuotes : policy.hangQuotes,
+    protrusion: policy.protrusion === undefined ? defaultOptions.protrusion : policy.protrusion,
+    lastLineFill:
+      policy.lastLineFill === undefined ? defaultOptions.lastLineFill : policy.lastLineFill,
     lineCount: policy.lineCount,
   };
   if (options.mode !== "balanced" && options.mode !== "strict") {

@@ -21,9 +21,9 @@ const ENGLISH = compilePatterns({
 /** A `hyphenate` callback for `addHyphenation`, with Liang's algorithm and TeX's US English patterns. */
 export const createHyphenator = (options: EnglishOptions = {}): ((word: string) => string[]) =>
   createPatternHyphenator(ENGLISH, {
-    minWordLength: options.minWordLength ?? 5,
-    minLeft: options.minLeft ?? 2,
-    minRight: options.minRight ?? 3,
+    minWordLength: options.minWordLength === undefined ? 5 : options.minWordLength,
+    minLeft: options.minLeft === undefined ? 2 : options.minLeft,
+    minRight: options.minRight === undefined ? 3 : options.minRight,
   });
 
 /** Hyphenate an English word with TeX's defaults. */
