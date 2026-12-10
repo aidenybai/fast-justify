@@ -522,7 +522,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const startSpaces = graph.startSpaces;
   const endSpaces = graph.endSpaces;
   const space = prepared.space;
-  const arrays = createArrays(lastBreak + 1, 4, 1, 0);
+  const arrays = createArrays(lastBreak + 1, 4, 3, 0);
   const startHangs = arrays.takeFloats();
   const endHangs = arrays.takeFloats();
   fillStartHangs(startHangs, prepared, graph, options);
@@ -532,6 +532,8 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const isMonotone =
     hasMonotoneWidths(prepared, options) && hasMonotoneFragments(prepared.hyphenation, options);
   const reachable = arrays.takeInts();
+  const firstLines = arrays.takeInts();
+  const lastLines = arrays.takeInts();
   const cheapest = arrays.takeFloats();
   const cheapestAfter = arrays.takeFloats();
   const fitCandidate = (
@@ -644,7 +646,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
             continue;
           }
           let line: Line | undefined;
-          for (let lineIndex = 0; lineIndex < openLineCount; lineIndex++) {
+          const lastOpenLine = lineCount > 1 ? Math.min(lastLines[start], openLineCount - 1) : 0;
+          for (
+            let lineIndex = lineCount > 1 ? firstLines[start] : 0;
+            lineIndex <= lastOpenLine;
+            lineIndex++
+          ) {
             const base = start * stateCount + lineIndex * FITNESS_CLASSES;
             if (lineCount > 1 && !hasFiniteCost(costs, base, FITNESS_CLASSES)) continue;
             line = fitCandidate(
@@ -715,7 +722,26 @@ export const createSolver = (prepared: Prepared, options: Options) => {
             }
           }
         }
-        if (hasFiniteCost(costs, end * stateCount, stateCount)) {
+        if (lineCount > 1) {
+          let firstLine = 0;
+          while (
+            firstLine < lineCount &&
+            !hasFiniteCost(costs, end * stateCount + firstLine * FITNESS_CLASSES, FITNESS_CLASSES)
+          ) {
+            firstLine++;
+          }
+          if (firstLine < lineCount) {
+            let lastLine = lineCount - 1;
+            while (
+              !hasFiniteCost(costs, end * stateCount + lastLine * FITNESS_CLASSES, FITNESS_CLASSES)
+            ) {
+              lastLine--;
+            }
+            firstLines[end] = firstLine;
+            lastLines[end] = lastLine;
+            reachable[reachableCount++] = end;
+          }
+        } else if (hasFiniteCost(costs, end * stateCount, stateCount)) {
           if (isBoundingLoose) cheapest[end] = getCheapestCost(costs, end * stateCount);
           reachable[reachableCount++] = end;
         }
