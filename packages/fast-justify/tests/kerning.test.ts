@@ -30,3 +30,9 @@ it("keeps kerning on lines that start or end inside a word", () => {
 it("rejects a kerning measurement that isn't finite", () => {
   expect(() => addKerning(prepare("a b", measure), () => Number.NaN)).toThrow(RangeError);
 });
+
+it("adds no kerning to a paragraph without words", () => {
+  const kerned = addKerning(prepare(" \r\n", measure), measureKerned);
+  expect([...(kerned.kerning ?? [])]).toEqual([]);
+  expect(breakLines(kerned, 100).lines).toEqual([]);
+});

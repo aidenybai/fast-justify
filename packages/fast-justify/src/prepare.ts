@@ -385,9 +385,9 @@ export const addKerning = <Style>(
       measureText(last, wordIndex - 1) -
       measureText(" ", wordIndex - 1) -
       measureText(first, wordIndex - 1);
-  }
-  if (!Number.isFinite(kerning[kerning.length - 1])) {
-    throw new InvalidInputError("Invalid measured kerning width");
+    if (!Number.isFinite(kerning[wordIndex])) {
+      throw new InvalidInputError("Invalid measured kerning width");
+    }
   }
   return { ...prepared, kerning };
 };
