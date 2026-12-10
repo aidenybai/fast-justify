@@ -21,14 +21,16 @@ export const isPlain = (text: string) => {
   return true;
 };
 
-const isAsciiLetter = (code: number) =>
+export const isAsciiLetter = (code: number) =>
   (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 
 const isFirstStrongCursive = (texts: readonly string[]) => {
   for (const text of texts) {
     for (const character of text) {
       const code = character.charCodeAt(0);
-      if (code < 0x80 ? isAsciiLetter(code) : !NEUTRAL.test(character)) {
+      if (code < 0x80) {
+        if (isAsciiLetter(code)) return false;
+      } else if (!NEUTRAL.test(character)) {
         return CURSIVE.test(character);
       }
     }

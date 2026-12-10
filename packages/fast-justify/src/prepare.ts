@@ -1,5 +1,5 @@
 import { InvalidInputError } from "./errors";
-import { createLetterCounter, isPlain } from "./letters";
+import { createLetterCounter, isAsciiLetter, isPlain } from "./letters";
 import { isFiniteNonnegative } from "./options";
 
 export interface Prepared {
@@ -57,15 +57,35 @@ const SOFT_HYPHEN = "\u00ad";
 const WORD = /[^ \t\r\n\f]+/g;
 const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
 const OPENING_QUOTE = /^[“‘"'«‹»›„‚]/u;
-const EXPLICIT_HYPHEN = /(?<=[\p{L}\p{N}])[-\u2010](?=[\p{L}\p{N}])/gu;
+const LETTER_OR_NUMBER_BEFORE = /[\p{L}\p{N}]$/u;
+const LETTER_OR_NUMBER_AFTER = /^[\p{L}\p{N}]/u;
+
+const isAsciiLetterOrNumber = (code: number) =>
+  isAsciiLetter(code) || (code >= 0x30 && code <= 0x39);
+
+const isExplicitHyphen = (word: string, index: number) => {
+  const code = word.charCodeAt(index);
+  if (code !== 0x2d && code !== 0x2010) return false;
+  const before = word.charCodeAt(index - 1);
+  const after = word.charCodeAt(index + 1);
+  return (
+    (before < 0x80
+      ? isAsciiLetterOrNumber(before)
+      : LETTER_OR_NUMBER_BEFORE.test(word.slice(Math.max(0, index - 2), index))) &&
+    (after < 0x80
+      ? isAsciiLetterOrNumber(after)
+      : LETTER_OR_NUMBER_AFTER.test(word.slice(index + 1, index + 3)))
+  );
+};
 
 const getBreakOffsets = (word: string) => {
   const hasHyphen = word.includes("-") || word.includes("\u2010");
   const hasSoftHyphen = word.includes(SOFT_HYPHEN);
   if (!(hasHyphen || hasSoftHyphen) || NO_BREAK_SPACE.test(word)) return [];
-  const offsets = hasHyphen
-    ? Array.from(word.matchAll(EXPLICIT_HYPHEN), (match) => match.index + 1)
-    : [];
+  const offsets: number[] = [];
+  for (let index = 1; hasHyphen && index < word.length - 1; index++) {
+    if (isExplicitHyphen(word, index)) offsets.push(index + 1);
+  }
   for (let index = 1; hasSoftHyphen && index < word.length - 1; index++) {
     if (word[index] === SOFT_HYPHEN) offsets.push(index + 1);
   }
