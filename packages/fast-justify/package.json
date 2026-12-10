@@ -1,6 +1,6 @@
 {
   "name": "fast-justify",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "A small, dependency-free paragraph justification engine for the web",
   "keywords": [
     "hyphenation",
