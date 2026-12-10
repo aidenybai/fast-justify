@@ -65,7 +65,7 @@
     "patterns": "bun scripts/english-patterns.ts",
     "corpora": "bun scripts/corpora.ts",
     "publint": "publint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p conformance"
   },
   "devDependencies": {
     "@fontsource/alegreya": "^5.3.1",
