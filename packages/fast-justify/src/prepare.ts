@@ -182,9 +182,16 @@ const createSourceMeasure = <Style>(
     return measurer(piece);
   };
   const measureSource = (sourceStart: number, sourceEnd: number, hasHyphen: boolean) => {
+    let firstRun = 0;
+    let lastRun = runs.length - 1;
+    while (firstRun < lastRun) {
+      const middleRun = (firstRun + lastRun) >> 1;
+      if (runEnds[middleRun] > sourceStart) lastRun = middleRun;
+      else firstRun = middleRun + 1;
+    }
     let width = 0;
-    let runStart = 0;
-    for (let runIndex = 0; runStart < sourceEnd; runIndex++) {
+    let runStart = firstRun > 0 ? runEnds[firstRun - 1] : 0;
+    for (let runIndex = firstRun; runStart < sourceEnd; runIndex++) {
       const pieceStart = Math.max(sourceStart, runStart);
       const pieceEnd = Math.min(sourceEnd, runEnds[runIndex]);
       if (pieceStart < pieceEnd) {
