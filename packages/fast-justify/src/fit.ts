@@ -62,6 +62,25 @@ export const isClearlyTooLoose = (
   return isBeyondStretch(width - natural - 1e-9 * (width + natural + capacity), capacity);
 };
 
+export const getEmergencyLooseFloor = (
+  width: number,
+  natural: number,
+  characters: number,
+  spaces: number,
+  endHang: number,
+  space: number,
+  options: Options,
+) => {
+  const delta = width + endHang - natural;
+  if (!(delta > 0)) return 1;
+  const capacity = getCapacity(space, spaces, characters, options);
+  return (
+    1 +
+    100 *
+      cube(delta / Math.max(space, capacity + Math.min(width * EMERGENCY_STRETCH, spaces * space)))
+  );
+};
+
 export const createLine = (): Line => ({
   start: 0,
   end: 0,

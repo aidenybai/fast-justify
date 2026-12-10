@@ -178,6 +178,34 @@ describe("fast-justify's layout contract", () => {
     }
   });
 
+  it("matches the exhaustive optimum when only emergency layouts fit, with loose short lines", () => {
+    const random = createRandom(11);
+    let looseLines = 0;
+    for (let caseIndex = 0; caseIndex < 400; caseIndex++) {
+      const text = Array.from({ length: 4 + Math.floor(random() * 7) }, () =>
+        "w".repeat(random() < 0.25 ? 8 + Math.floor(random() * 10) : 1 + Math.floor(random() * 4)),
+      ).join(" ");
+      const prepared = prepare(text, measure);
+      const width = 60 + Math.floor(random() * 120);
+      const options: Options = {
+        ...defaultOptions,
+        stretch: random() * 0.4,
+        shrink: random() * 0.5,
+        letterSpacing: random() * 0.3,
+        lastLineFill: random(),
+      };
+      const result = breakLines(prepared, width, options);
+      expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
+        getExhaustiveCost(prepared, width, options),
+        5,
+      );
+      looseLines += result.lines.filter(
+        (line) => !line.isLast && line.wordSpacing > prepared.space * options.stretch + 1e-9,
+      ).length;
+    }
+    expect(looseLines).toBeGreaterThan(100);
+  });
+
   it("matches the exhaustive optimum for per-line measures, and records each line's width", () => {
     const random = createRandom(7);
     for (let caseIndex = 0; caseIndex < 200; caseIndex++) {

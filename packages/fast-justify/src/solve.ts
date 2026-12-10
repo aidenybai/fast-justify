@@ -1,6 +1,7 @@
 import {
   createLine,
   fitLine,
+  getEmergencyLooseFloor,
   getOverflowCost,
   isClearlyTooLoose,
   isTooLoose,
@@ -37,6 +38,7 @@ const HYPHEN_PENALTY = 50;
 const CONSECUTIVE_HYPHEN_PENALTY = 200;
 const FINAL_HYPHEN_PENALTY = 200;
 const EXPLICIT_HYPHEN_PENALTY = 20;
+const DOMINANCE_MARGIN = 1e-9;
 
 const getLineWidth = (widths: readonly number[], lineIndex: number) =>
   widths[Math.min(lineIndex, widths.length - 1)];
@@ -182,11 +184,21 @@ const getNarrowest = (widths: readonly number[]) => {
   return narrowest;
 };
 
-const getWorstTightCost = (search: Search, start: number, end: number) => {
+const getCheapestCost = (costs: Float64Array, from: number) =>
+  Math.min(costs[from], costs[from + 1], costs[from + 2], costs[from + 3]);
+
+const getOverflowThreshold = (search: Search, start: number, end: number) => {
   let worst = 0;
   const last = Math.min(start, search.lineCount - 1);
   for (let lineIndex = Math.min(2, search.lineCount - 1); lineIndex <= last; lineIndex++) {
-    worst = Math.max(worst, search.costs[end * search.stateCount + lineIndex * FITNESS_CLASSES]);
+    const from = end * search.stateCount + lineIndex * FITNESS_CLASSES;
+    worst = Math.max(
+      worst,
+      Math.min(
+        search.costs[from],
+        (getCheapestCost(search.costs, from) + ADJACENT_PENALTY) * (1 + DOMINANCE_MARGIN),
+      ),
+    );
   }
   return worst;
 };
@@ -246,7 +258,7 @@ const isBeyondReach = (
   return (
     overflowBound < -0.01 &&
     (reach.isRejecting ||
-      1 + getOverflowCost(overflowBound, options.mode) >= getWorstTightCost(search, start, end))
+      1 + getOverflowCost(overflowBound, options.mode) >= getOverflowThreshold(search, start, end))
   );
 };
 
@@ -473,6 +485,8 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const isMonotone =
     hasMonotoneWidths(prepared, options) && hasMonotoneFragments(prepared.hyphenation, options);
   const reachable = new Int32Array(lastBreak + 1);
+  const cheapest = new Float64Array(lastBreak + 1);
+  const cheapestAfter = new Float64Array(lastBreak + 1);
   const fitCandidate = (
     start: number,
     end: number,
@@ -528,11 +542,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       reachable[0] = 0;
       for (let end = 1; end <= lastBreak; end++) {
         const isSkippingLoose = isRejecting && end < lastBreak;
+        const isBoundingLoose = isEmergency && isMonotone && lineCount === 1 && end < lastBreak;
         const lastWord = lastWords[end];
         const endNatural = endNaturals[end];
         const endCharacter = endCharacters[end];
         const endSpace = endSpaces[end];
-        if (isSkippingLoose && isMonotone) {
+        if ((isSkippingLoose && isMonotone) || isBoundingLoose) {
           while (looseFrom < reachableCount) {
             const start = reachable[looseFrom];
             const gaps = lastWord - words[start];
@@ -612,7 +627,47 @@ export const createSolver = (prepared: Prepared, options: Options) => {
             index = 1;
           }
         }
+        if (isBoundingLoose) {
+          let windowCheapest = Infinity;
+          for (let index = reachableCount - 1; index >= looseFrom; index--) {
+            windowCheapest = Math.min(windowCheapest, cheapest[reachable[index]]);
+            cheapestAfter[index] = windowCheapest;
+          }
+          for (let index = looseFrom; index < reachableCount; index++) {
+            const start = reachable[index];
+            const natural = getNatural(prepared, graph, start, end);
+            const characters = countCharacters(prepared, graph, start, end);
+            const line = fitCandidate(start, end, widths[0], natural, characters, true);
+            candidates++;
+            addCandidate(
+              costs,
+              previous,
+              start * stateCount,
+              end * stateCount + line.fitness,
+              line,
+              start > 0,
+            );
+            if (
+              index + 1 < reachableCount &&
+              cheapestAfter[index + 1] +
+                getEmergencyLooseFloor(
+                  widths[0],
+                  natural,
+                  characters,
+                  endSpaces[end] - startSpaces[start],
+                  endHangs[end],
+                  space,
+                  options,
+                ) >
+                (getCheapestCost(costs, end * stateCount) + ADJACENT_PENALTY) *
+                  (1 + DOMINANCE_MARGIN)
+            ) {
+              break;
+            }
+          }
+        }
         if (hasFiniteCost(costs, end * stateCount, stateCount)) {
+          if (isBoundingLoose) cheapest[end] = getCheapestCost(costs, end * stateCount);
           reachable[reachableCount++] = end;
         }
       }
