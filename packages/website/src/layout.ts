@@ -12,6 +12,7 @@ export interface Placement {
   x: number;
   y: number;
   width: number;
+  wordSpacing: number;
   letterSpacing: number;
 }
 
@@ -51,6 +52,10 @@ interface Setting {
 }
 
 const JUSTIFIED_LINES = 1;
+const NO_BREAK_SPACE = "\u00a0";
+
+const countNoBreakSpaces = (words: readonly string[]) =>
+  words.reduce((count, word) => count + word.split(NO_BREAK_SPACE).length - 1, 0);
 
 const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean) => {
   const lines: SetLine[] = [];
@@ -65,11 +70,12 @@ const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean)
     }
     const gaps = end - start - 1;
     const natural = prepared.widths[end] - prepared.widths[start] + gaps * prepared.space;
+    const spaces = gaps + countNoBreakSpaces(prepared.words.slice(start, end));
     const isLast = end === prepared.words.length;
     lines.push({
       start,
       end,
-      wordSpacing: isJustified && !isLast && gaps > 0 ? (width - natural) / gaps : 0,
+      wordSpacing: isJustified && !isLast && spaces > 0 ? (width - natural) / spaces : 0,
       letterSpacing: 0,
       startHang: 0,
     });
@@ -90,7 +96,8 @@ const getSetting = (prepared: Prepared, lines: readonly SetLine[]): Setting => {
         x +
         prepared.widths[wordIndex + 1] -
         prepared.widths[wordIndex] +
-        (prepared.characters[wordIndex + 1] - prepared.characters[wordIndex]) * line.letterSpacing;
+        (prepared.characters[wordIndex + 1] - prepared.characters[wordIndex]) * line.letterSpacing +
+        countNoBreakSpaces([prepared.words[wordIndex]]) * line.wordSpacing;
       lineIndexes[wordIndex] = lineIndex;
       x = ends[wordIndex] + prepared.space + line.wordSpacing + line.letterSpacing;
     }
@@ -138,6 +145,7 @@ const getFrame = (geometry: Geometry, setting: Setting, marks: Mark[]): Frame =>
         x: getX(start, width),
         y: setting.lineIndexes[wordIndex] * geometry.lineHeight,
         width,
+        wordSpacing: setting.lines[setting.lineIndexes[wordIndex]].wordSpacing,
         letterSpacing: setting.lines[setting.lineIndexes[wordIndex]].letterSpacing,
       };
     }),

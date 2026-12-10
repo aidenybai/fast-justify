@@ -239,6 +239,7 @@ export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
     const placement = frame.placements[index];
     for (const animation of element.getAnimations()) animation.cancel();
     element.style.transform = getTranslate(placement.x, placement.y);
+    element.style.wordSpacing = `${placement.wordSpacing}px`;
     element.style.letterSpacing = `${placement.letterSpacing}px`;
     if (isMorphing) element.animate(getMorphKeyframes(snapshots[index], placement, shift), MORPH);
     if (motion !== "enter") continue;
