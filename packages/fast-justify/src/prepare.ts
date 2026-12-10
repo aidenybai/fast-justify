@@ -64,8 +64,9 @@ const SOFT_HYPHEN = "\u00ad";
 const NBSP = "\u00a0";
 const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
 const OPENING_QUOTE = /^[“‘"'«‹»›„‚]/u;
-const LETTER_OR_NUMBER_BEFORE = /[\p{L}\p{N}]$/u;
-const LETTER_OR_NUMBER_AFTER = /^[\p{L}\p{N}]/u;
+// V8 resolves the Unicode properties in a regex literal while it parses the module.
+const LETTER_OR_NUMBER_BEFORE = "[\\p{L}\\p{N}]$";
+const LETTER_OR_NUMBER_AFTER = "^[\\p{L}\\p{N}]";
 
 const isWordBreak = (code: number) =>
   code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d;
@@ -81,10 +82,10 @@ const isExplicitHyphen = (word: string, index: number) => {
   return (
     (before < 0x80
       ? isAsciiLetterOrNumber(before)
-      : LETTER_OR_NUMBER_BEFORE.test(word.slice(Math.max(0, index - 2), index))) &&
+      : new RegExp(LETTER_OR_NUMBER_BEFORE, "u").test(word.slice(Math.max(0, index - 2), index))) &&
     (after < 0x80
       ? isAsciiLetterOrNumber(after)
-      : LETTER_OR_NUMBER_AFTER.test(word.slice(index + 1, index + 3)))
+      : new RegExp(LETTER_OR_NUMBER_AFTER, "u").test(word.slice(index + 1, index + 3)))
   );
 };
 

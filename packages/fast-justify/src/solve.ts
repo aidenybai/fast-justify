@@ -8,7 +8,7 @@ import {
   type Line,
 } from "./fit";
 import { InvalidInputError } from "./errors";
-import { hasLeadingMark } from "./letters";
+import { createLeadingMarkTest } from "./letters";
 import { getWidths, resolveOptions, type Measure, type Options } from "./options";
 import type { Prepared, WordFragments } from "./prepare";
 
@@ -342,6 +342,7 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
   const characters = prepared.characters;
   const kerning = prepared.kerning;
   const spaceDeltas = prepared.spaceDeltas;
+  const hasLeadingMark = createLeadingMarkTest();
   let node = 0;
   let leadingMarks = 0;
   for (let wordIndex = 0; wordIndex < wordCount; wordIndex++) {
