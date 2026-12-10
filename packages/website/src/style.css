@@ -246,14 +246,14 @@ main {
 
 @media (max-width: 640px) {
   main {
-    padding-top: 64px;
+    padding: 64px 0 48px;
   }
   .language {
     top: 16px;
     right: 16px;
   }
   .meter {
-    bottom: 16px;
-    left: 16px;
+    position: static;
+    justify-self: start;
   }
 }
