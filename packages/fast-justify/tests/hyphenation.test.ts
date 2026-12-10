@@ -34,6 +34,7 @@ const getExhaustiveCost = (
   isEmergency: boolean,
   measureOptical?: MeasureOptical,
   count?: number,
+  isAllowingOverflow = false,
 ): number => {
   const breaks: BreakPoint[] = [{ end: 0, next: 0, hasHyphen: false }];
   for (const match of text.matchAll(/[^ ]+/g)) {
@@ -101,6 +102,7 @@ const getExhaustiveCost = (
       ) {
         continue;
       }
+      if (isEmergency && !isAllowingOverflow && residual < -0.01) continue;
       let cost = 1 + strain * (delta < 0 ? 2 : 1);
       if (Math.abs(residual) > 0.01) {
         cost +=
@@ -128,9 +130,8 @@ const getExhaustiveCost = (
     }
   };
   visit(0, 0, 1, 0);
-  return best === Infinity && !isEmergency
-    ? getExhaustiveCost(text, width, options, true, measureOptical, count)
-    : best;
+  if (best < Infinity || isAllowingOverflow) return best;
+  return getExhaustiveCost(text, width, options, true, measureOptical, count, isEmergency);
 };
 
 describe("optional hyphenation", () => {

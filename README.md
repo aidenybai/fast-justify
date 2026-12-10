@@ -82,7 +82,7 @@ Pass one width, or one width per line. The last width repeats. `breakLines` retu
 | `lastLineFill`    | `0.33`       | The fraction of the width the last line should fill                        |
 | `lineCount`       |              | Set exactly this many lines, or `"ragged"` for as many as a ragged setting |
 
-When no layout fits, balanced mode tries again with extra stretch of at most 15% of the width and one space per gap. If the paragraph has too few breaks for `lineCount`, `breakLines` ignores it.
+When no layout fits, balanced mode tries again with extra stretch of at most 15% of the width and one space per gap. It sets a line past the margin only when every layout has to. If the paragraph has too few breaks for `lineCount`, `breakLines` ignores it.
 
 Letter spacing applies as in Chromium: once per grapheme, spaces included, but not to soft hyphens, zero-width characters or cursive scripts such as Arabic.
 

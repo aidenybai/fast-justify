@@ -19,6 +19,8 @@ export interface Layout {
   candidates: number;
 }
 
+type Pass = "fit" | "emergency" | "overflow";
+
 interface Search {
   widths: readonly number[];
   lineCount: number;
@@ -532,9 +534,11 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     const lineCount = search.lineCount;
     const openLineCount = search.openLineCount;
     const narrowest = reach.narrowest;
-    const runPass = (isEmergency: boolean) => {
+    const runPass = (pass: Pass) => {
+      const isEmergency = pass !== "fit";
       const isRejecting = !isEmergency && options.mode === "balanced";
-      reach.isRejecting = isRejecting;
+      const isRejectingOverflow = isRejecting || pass === "emergency";
+      reach.isRejecting = isRejectingOverflow;
       resetSearch(search);
       let candidates = 0;
       let reachableCount = 1;
@@ -609,7 +613,9 @@ export const createSolver = (prepared: Prepared, options: Options) => {
               isEmergency,
             );
             candidates++;
-            if (line.demerits === Infinity) continue;
+            if (line.demerits === Infinity || (pass === "emergency" && line.residual < -0.01)) {
+              continue;
+            }
             addCandidate(
               costs,
               previous,
@@ -623,7 +629,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
           }
           if (line === undefined) continue;
           if (index > 0 && isMonotone && isBeyondReach(search, options, line, start, end, reach)) {
-            if (isRejecting || lineCount <= 2) break;
+            if (isRejectingOverflow || lineCount <= 2) break;
             index = 1;
           }
         }
@@ -674,8 +680,8 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       search.candidates += candidates;
       return hasReachedEnd(search, lastBreak);
     };
-    const isEmergency = !runPass(false);
-    if (isEmergency && !runPass(true)) {
+    const isEmergency = !runPass("fit");
+    if (isEmergency && !runPass("emergency") && !runPass("overflow")) {
       throw new InvalidInputError("Measurements are too large to score");
     }
     return traceLayout(search, lastBreak, (start, end, width) => {

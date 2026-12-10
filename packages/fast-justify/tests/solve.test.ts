@@ -21,6 +21,7 @@ const getExhaustiveCost = (
   options: Options,
   isEmergency = false,
   count?: number,
+  isAllowingOverflow = false,
 ): number => {
   const widths = typeof columnMeasure === "number" ? [columnMeasure] : columnMeasure;
   let best = Infinity;
@@ -83,6 +84,7 @@ const getExhaustiveCost = (
       ) {
         continue;
       }
+      if (isEmergency && !isAllowingOverflow && residual < -0.01) continue;
       if (delta < 0) cost = 1 + (cost - 1) * 2;
       if (Math.abs(residual) > 0.01) {
         cost +=
@@ -102,9 +104,8 @@ const getExhaustiveCost = (
     }
   };
   visit(0, 0, 1, 0);
-  return best === Infinity && !isEmergency
-    ? getExhaustiveCost(prepared, columnMeasure, options, true, count)
-    : best;
+  if (best < Infinity || isAllowingOverflow) return best;
+  return getExhaustiveCost(prepared, columnMeasure, options, true, count, isEmergency);
 };
 
 describe("fast-justify's layout contract", () => {
@@ -317,6 +318,17 @@ describe("fast-justify's layout contract", () => {
     expect(finished.wordSpacing).toBe(-2);
     expect(finished.residual).toBe(0);
     expect(finished.letterSpacing).toBeCloseTo(0);
+  });
+
+  it("sets a line past the margin only when every layout has to", () => {
+    const prepared = prepare(`a ${"b".repeat(37)} c`, measure);
+    const layout = breakLines(prepared, 300, { letterSpacing: 0 });
+    expect(layout.lines.map((line) => getLineText(prepared, line))).toEqual([
+      "a",
+      "b".repeat(37),
+      "c",
+    ]);
+    expect(layout.lines.every((line) => line.residual >= -0.01)).toBe(true);
   });
 
   it("reports unavoidable overflow without breaking or losing a word", () => {
