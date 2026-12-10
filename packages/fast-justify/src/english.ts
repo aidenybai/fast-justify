@@ -1,4 +1,4 @@
-import { exceptions, letters, patterns } from "./english-patterns";
+import { exceptions, letters, trie, values } from "./english-patterns";
 import { compilePatterns, createPatternHyphenator } from "./hyphenator";
 
 export interface EnglishOptions {
@@ -10,7 +10,13 @@ export interface EnglishOptions {
   minRight?: number;
 }
 
-const ENGLISH = compilePatterns({ patterns, exceptions, letters, plainWord: /^[A-Za-z][a-z]*$/ });
+const ENGLISH = compilePatterns({
+  trie,
+  values,
+  letters,
+  exceptions,
+  plainWord: /^[A-Za-z][a-z]*$/,
+});
 
 /** A `hyphenate` callback for `addHyphenation`, with Liang's algorithm and TeX's US English patterns. */
 export const createHyphenator = (options: EnglishOptions = {}): ((word: string) => string[]) =>

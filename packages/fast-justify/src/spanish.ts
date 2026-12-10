@@ -1,5 +1,5 @@
 import { compilePatterns, createPatternHyphenator } from "./hyphenator";
-import { exceptions, letters, patterns } from "./spanish-patterns";
+import { exceptions, letters, trie, values } from "./spanish-patterns";
 
 export interface SpanishOptions {
   /** Shortest run of letters to hyphenate. TeX uses 4. */
@@ -10,7 +10,13 @@ export interface SpanishOptions {
   minRight?: number;
 }
 
-const SPANISH = compilePatterns({ patterns, exceptions, letters, plainWord: /^\p{L}\p{Ll}*$/u });
+const SPANISH = compilePatterns({
+  trie,
+  values,
+  letters,
+  exceptions,
+  plainWord: /^\p{L}\p{Ll}*$/u,
+});
 
 /** A `hyphenate` callback for `addHyphenation`, with Liang's algorithm and TeX's Spanish patterns. */
 export const createHyphenator = (options: SpanishOptions = {}): ((word: string) => string[]) =>
