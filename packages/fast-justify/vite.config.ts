@@ -23,7 +23,11 @@ const getChromium = () => ({
 
 export default defineConfig({
   pack: {
-    banner: licenseBanner,
+    banner: {
+      // https://v8.dev/blog/explicit-compile-hints
+      js: `${licenseBanner}\n//# allFunctionsCalledOnLoad`,
+      dts: licenseBanner,
+    },
     clean: true,
     dts: true,
     entry: {
