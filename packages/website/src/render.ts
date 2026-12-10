@@ -1,5 +1,5 @@
 import { LINKS, type Language } from "./languages";
-import type { Frame, Mark } from "./layout";
+import type { Frame, Mark, Placement } from "./layout";
 
 export type Motion = "instant" | "morph" | "enter";
 
@@ -16,11 +16,17 @@ export interface Layer {
   marks: Map<number, MarkView>;
 }
 
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+interface Snapshot {
+  x: number;
+  y: number;
+  opacity: number;
+}
+
 const MORPH = { duration: 700, easing: "cubic-bezier(0.645, 0.045, 0.355, 1)" };
 const REVEAL = { duration: 520, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
 const EXIT = { duration: 200, easing: "ease-out" };
 const ENTER_RISE = 6;
+const WRAP_SHIFT = 10;
 const ENTER_STAGGER_PER_PIXEL = 1.2;
 const MARK_INSET = 0.75;
 const MARK_DELAY_AFTER_MORPH = 420;
@@ -37,7 +43,7 @@ export const createElement = <Tag extends keyof HTMLElementTagNameMap>(
   return element;
 };
 
-export const isReducedMotion = () => matchMedia(REDUCED_MOTION).matches;
+const isReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const appendWord = (parent: HTMLElement, word: string, isFocusable: boolean) => {
   for (const [text, href] of LINKS) {
@@ -156,28 +162,50 @@ const showMarks = (layer: Layer, marks: Mark[], motion: Motion, isReduced: boole
   }
 };
 
+const getSnapshot = (element: HTMLElement): Snapshot => {
+  const style = getComputedStyle(element);
+  const matrix = new DOMMatrixReadOnly(style.transform);
+  return { x: matrix.e, y: matrix.f, opacity: Number(style.opacity) };
+};
+
+const getMorphKeyframes = (from: Snapshot, placement: Placement, shift: number) => {
+  const start = { transform: getTranslate(from.x, from.y), opacity: from.opacity };
+  const end = { transform: getTranslate(placement.x, placement.y), opacity: 1 };
+  if (Math.abs(placement.y - from.y) <= ENTER_RISE) return [start, end];
+  const step = Math.sign(placement.y - from.y) * shift;
+  return [
+    start,
+    { offset: 0.5, transform: getTranslate(from.x + step, from.y), opacity: 0 },
+    { offset: 0.5, transform: getTranslate(placement.x - step, placement.y), opacity: 0 },
+    end,
+  ];
+};
+
+const getEnterKeyframes = (placement: Placement, isReduced: boolean) =>
+  isReduced
+    ? [{ opacity: 0 }, { opacity: 1 }]
+    : [
+        { opacity: 0, transform: getTranslate(placement.x, placement.y + ENTER_RISE) },
+        { opacity: 1, transform: getTranslate(placement.x, placement.y) },
+      ];
+
 export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
   const isReduced = isReducedMotion();
-  const transforms = frame.placements.map((placement) => getTranslate(placement.x, placement.y));
-  setTransforms(layer.words, transforms, motion === "morph" && !isReduced ? MORPH : undefined);
+  const isMorphing = motion === "morph" && !isReduced;
+  const shift = layer.element.dir === "rtl" ? -WRAP_SHIFT : WRAP_SHIFT;
+  const snapshots = isMorphing ? layer.words.map(getSnapshot) : [];
   for (const [index, element] of layer.words.entries()) {
     const placement = frame.placements[index];
+    for (const animation of element.getAnimations()) animation.cancel();
+    element.style.transform = getTranslate(placement.x, placement.y);
     element.style.letterSpacing = `${placement.letterSpacing}px`;
+    if (isMorphing) element.animate(getMorphKeyframes(snapshots[index], placement, shift), MORPH);
     if (motion !== "enter") continue;
-    const timing = {
+    element.animate(getEnterKeyframes(placement, isReduced), {
       ...REVEAL,
       delay: placement.y * ENTER_STAGGER_PER_PIXEL,
       fill: "backwards",
-    } satisfies KeyframeAnimationOptions;
-    element.animate(
-      isReduced
-        ? [{ opacity: 0 }, { opacity: 1 }]
-        : [
-            { opacity: 0, transform: getTranslate(placement.x, placement.y + ENTER_RISE) },
-            { opacity: 1, transform: transforms[index] },
-          ],
-      timing,
-    );
+    });
   }
   showMarks(layer, frame.marks, motion, isReduced);
 };

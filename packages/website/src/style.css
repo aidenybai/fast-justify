@@ -100,9 +100,7 @@ main {
   font-kerning: normal;
   font-variant-ligatures: none;
 }
-.layer:lang(ar) {
-  line-height: 36px;
-}
+.layer:lang(ar),
 .layer:lang(hi) {
   line-height: 36px;
 }
