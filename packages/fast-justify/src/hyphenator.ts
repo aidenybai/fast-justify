@@ -28,7 +28,10 @@ interface HyphenationLimits {
   minRight: number;
 }
 
-const WORD_CORE = /^([\p{Ps}\p{Pi}"'¿¡]*)(\p{L}[\p{L}'’\-\u2010]*?)(\p{P}*)$/u;
+// V8 compiles Unicode property classes slowly, so words in ASCII and U+2010–U+2027 use listed classes.
+const BASIC_WORD_CORE =
+  /^(["'([{\u2018\u201a-\u201c\u201e\u201f]*)([A-Za-z][A-Za-z'\-\u2010\u2019]*?)([!-#%-*,-/:;?@[-\]_{}\u2010-\u2027]*)$/;
+const WORD_CORE = "^([\\p{Ps}\\p{Pi}\"'¿¡]*)(\\p{L}[\\p{L}'’\\-\\u2010]*?)(\\p{P}*)$";
 
 const DOT = 46;
 const ZERO = 48;
@@ -36,6 +39,14 @@ const ZERO = 48;
 const isHyphen = (code: number) => code === 0x2d || code === 0x2010;
 
 const isSeparator = (code: number) => isHyphen(code) || code === 0x27 || code === 0x2019;
+
+const hasOnlyBasicCharacters = (word: string) => {
+  for (let index = 0; index < word.length; index++) {
+    const code = word.charCodeAt(index);
+    if (code >= 0x80 && (code < 0x2010 || code > 0x2027)) return false;
+  }
+  return true;
+};
 
 const getExceptionBreaks = (entry: string) => {
   const breaks: number[] = [];
@@ -136,8 +147,11 @@ export const createPatternHyphenator = (
   if (![minWordLength, minLeft, minRight].every((value) => Number.isInteger(value) && value >= 1)) {
     throw new InvalidInputError("Hyphenation limits must be positive integers");
   }
+  let wordCore: RegExp | undefined;
   return (word) => {
-    const core = WORD_CORE.exec(word);
+    const core = hasOnlyBasicCharacters(word)
+      ? BASIC_WORD_CORE.exec(word)
+      : (wordCore ??= new RegExp(WORD_CORE, "u")).exec(word);
     if (!core) return [word];
     const breaks: number[] = [];
     const coreStart = core[1].length;
