@@ -15,6 +15,7 @@ export interface Layer {
   element: HTMLElement;
   words: HTMLElement[];
   marks: Map<number, MarkView>;
+  guides: MarkView[];
 }
 
 interface Snapshot {
@@ -32,6 +33,8 @@ const ENTER_STAGGER_PER_PIXEL = 1.2;
 const MARK_INSET = 0.75;
 const MARK_DELAY_AFTER_MORPH = 420;
 const MARK_DELAY_AFTER_ENTER = 520;
+const GUIDE_DELAY_AFTER_ENTER = 160;
+const GUIDE_CLASSES = ["mark guide guide-start", "mark guide guide-end"];
 
 export const createElement = <Tag extends keyof HTMLElementTagNameMap>(
   tag: Tag,
@@ -95,7 +98,7 @@ export const createLayer = (parent: HTMLElement, language: Language): Layer => {
   element.dir = language.direction;
   element.style.fontFamily = `${language.family}, serif`;
   parent.append(element);
-  return { element, words: [], marks: new Map() };
+  return { element, words: [], marks: new Map(), guides: [] };
 };
 
 export const setWords = (layer: Layer, words: readonly Run<Segment>[][]) => {
@@ -111,14 +114,19 @@ export const setWords = (layer: Layer, words: readonly Run<Segment>[][]) => {
   }
 };
 
-const createMark = (layer: Layer, afterWord: number) => {
+const createMarkView = (className: string): MarkView => {
   const view = {
-    element: createElement("span", "mark"),
+    element: createElement("span", className),
     line: createElement("span", "mark-line"),
     start: createElement("span", "mark-tick"),
     end: createElement("span", "mark-tick"),
   };
   view.element.append(view.line, view.start, view.end);
+  return view;
+};
+
+const createMark = (layer: Layer, afterWord: number) => {
+  const view = createMarkView("mark");
   layer.element.append(view.element);
   layer.marks.set(afterWord, view);
   return view;
@@ -171,6 +179,24 @@ const showMarks = (layer: Layer, marks: Mark[], motion: Motion, isReduced: boole
   }
 };
 
+const showGuides = (layer: Layer, height: number, motion: Motion, isReduced: boolean) => {
+  const isNew = layer.guides.length === 0;
+  if (isNew) {
+    layer.guides = GUIDE_CLASSES.map(createMarkView);
+    layer.element.prepend(...layer.guides.map((guide) => guide.element));
+  }
+  for (const guide of layer.guides) {
+    setTransforms(
+      [guide.line, guide.end],
+      [`scaleX(${height})`, `translateX(${height}px)`],
+      !isNew && motion === "morph" && !isReduced ? MORPH : undefined,
+    );
+    if (isNew && motion !== "instant") {
+      drawMark(guide, height, GUIDE_DELAY_AFTER_ENTER, isReduced);
+    }
+  }
+};
+
 const getSnapshot = (element: HTMLElement): Snapshot => {
   const style = getComputedStyle(element);
   const matrix = new DOMMatrixReadOnly(style.transform);
@@ -216,5 +242,6 @@ export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
       fill: "backwards",
     });
   }
+  showGuides(layer, frame.height, motion, isReduced);
   showMarks(layer, frame.marks, motion, isReduced);
 };

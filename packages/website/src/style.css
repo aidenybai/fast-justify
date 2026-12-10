@@ -7,6 +7,7 @@
   --sans: Inter, system-ui, sans-serif;
   --hand: Caveat, cursive;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --guide: #d4d4d4;
   color-scheme: light;
 }
 
@@ -183,6 +184,14 @@ main {
   top: -4px;
   height: 5px;
 }
+.guide {
+  color: var(--guide);
+  rotate: 90deg;
+}
+.guide-end {
+  left: 100%;
+  scale: 1 -1;
+}
 
 .note {
   position: absolute;
@@ -228,5 +237,9 @@ main {
 @media (max-width: 640px) {
   main {
     padding: 64px 0 48px;
+  }
+  .guide {
+    --guide: #e8e8e8;
+    --green: #a3d4b9;
   }
 }
