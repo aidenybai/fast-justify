@@ -1,0 +1,122 @@
+{
+  "name": "fast-justify",
+  "version": "0.0.0",
+  "description": "A small, dependency-free paragraph justification engine for the web",
+  "keywords": [
+    "hyphenation",
+    "justification",
+    "knuth-plass",
+    "line breaking",
+    "typography"
+  ],
+  "homepage": "https://github.com/aidenybai/fast-justify",
+  "bugs": {
+    "url": "https://github.com/aidenybai/fast-justify/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Aiden Bai",
+    "email": "aiden@million.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidenybai/fast-justify.git"
+  },
+  "files": [
+    "dist",
+    "package.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./static": {
+      "types": "./dist/static.d.ts",
+      "default": "./dist/static.js"
+    },
+    "./english": {
+      "types": "./dist/english.d.ts",
+      "default": "./dist/english.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "prepack": "cp ../../README.md ../../LICENSE .",
+    "prepublishOnly": "nr build",
+    "test": "vp test --project node",
+    "test:browser": "vp test --project chromium",
+    "bench": "vp test bench --project 'node (bench)'",
+    "bench:browser": "vp test bench --project 'chromium (bench)'",
+    "conformance": "vp test --project conformance",
+    "conformance:catalog": "CONFORMANCE_FONTS=catalog vp test --project conformance",
+    "patterns": "bun scripts/english-patterns.ts",
+    "corpora": "bun scripts/corpora.ts",
+    "publint": "publint",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@fontsource/alegreya": "^5.3.1",
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/crimson-pro": "^5.3.1",
+    "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/lato": "^5.3.1",
+    "@fontsource/libre-baskerville": "^5.3.1",
+    "@fontsource/literata": "^5.3.1",
+    "@fontsource/lobster": "^5.3.1",
+    "@fontsource/lora": "^5.3.1",
+    "@fontsource/merriweather": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/noto-color-emoji": "^5.3.4",
+    "@fontsource/noto-naskh-arabic": "^5.3.1",
+    "@fontsource/noto-nastaliq-urdu": "^5.3.1",
+    "@fontsource/noto-sans": "^5.3.1",
+    "@fontsource/noto-sans-arabic": "^5.3.1",
+    "@fontsource/noto-sans-armenian": "^5.3.1",
+    "@fontsource/noto-sans-bengali": "^5.3.1",
+    "@fontsource/noto-sans-devanagari": "^5.3.2",
+    "@fontsource/noto-sans-ethiopic": "^5.3.1",
+    "@fontsource/noto-sans-georgian": "^5.3.2",
+    "@fontsource/noto-sans-hebrew": "^5.3.1",
+    "@fontsource/noto-sans-jp": "^5.3.2",
+    "@fontsource/noto-sans-khmer": "^5.3.1",
+    "@fontsource/noto-sans-kr": "^5.3.2",
+    "@fontsource/noto-sans-lao": "^5.3.1",
+    "@fontsource/noto-sans-myanmar": "^5.3.1",
+    "@fontsource/noto-sans-sc": "^5.3.2",
+    "@fontsource/noto-sans-tamil": "^5.3.1",
+    "@fontsource/noto-sans-thai": "^5.3.1",
+    "@fontsource/noto-serif": "^5.3.1",
+    "@fontsource/nunito": "^5.3.1",
+    "@fontsource/open-sans": "^5.3.1",
+    "@fontsource/pacifico": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
+    "@fontsource/roboto": "^5.3.1",
+    "@fontsource/source-serif-4": "^5.3.2",
+    "@fontsource/work-sans": "^5.3.1",
+    "@kitlangton/justice": "0.4.0",
+    "@types/node": "^22",
+    "playwright": "1.65.2",
+    "publint": "^0.3.0",
+    "tex-linebreak": "0.9.0",
+    "tex-linebreak2": "0.8.4",
+    "typescript": "^7.0.2",
+    "vite-plus": "1.4.0"
+  }
+}

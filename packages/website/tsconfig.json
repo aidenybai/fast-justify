@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "types": ["node", "vite-plus/client"],
+    "paths": {
+      "fast-justify": ["../fast-justify/src/index.ts"],
+      "fast-justify/english": ["../fast-justify/src/english.ts"],
+      "fast-justify/static": ["../fast-justify/src/static.ts"]
+    }
+  },
+  "include": ["src", "vite.config.ts"]
+}

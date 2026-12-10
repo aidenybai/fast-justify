@@ -1,0 +1,28 @@
+{
+  "name": "@fast-justify/monorepo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp run @fast-justify/website#dev",
+    "build": "vp run fast-justify#build",
+    "test": "pnpm --filter fast-justify --filter @fast-justify/lint-plugin test",
+    "bench": "vp run fast-justify#bench",
+    "publint": "vp run fast-justify#publint",
+    "fmt": "vp fmt",
+    "lint": "vp run @fast-justify/lint-plugin#build && vp lint",
+    "lint:changed": "vp run @fast-justify/lint-plugin#build && bun packages/lint-plugin/scripts/lint-changed.ts",
+    "check": "vp run @fast-justify/lint-plugin#build && vp check --quiet",
+    "typecheck": "pnpm run build && pnpm --filter fast-justify --filter @fast-justify/website --filter @fast-justify/lint-plugin typecheck",
+    "changeset": "nr build && changeset",
+    "version": "changeset version",
+    "release": "changeset publish"
+  },
+  "devDependencies": {
+    "@antfu/ni": "^27.0.1",
+    "@changesets/changelog-git": "^0.2.0",
+    "@changesets/cli": "^2.30.0",
+    "@fast-justify/lint-plugin": "workspace:*",
+    "vite-plus": "1.4.0"
+  },
+  "packageManager": "pnpm@10.12.1"
+}
