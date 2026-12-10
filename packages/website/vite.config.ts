@@ -59,5 +59,11 @@ export default defineConfig({
       { find: /^fast-justify\/static$/, replacement: getLibraryPath("static.ts") },
     ],
   },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    rolldownOptions: {
+      // https://v8.dev/blog/explicit-compile-hints
+      output: { postBanner: "//# allFunctionsCalledOnLoad" },
+    },
+  },
 });
