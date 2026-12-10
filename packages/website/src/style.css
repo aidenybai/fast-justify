@@ -7,8 +7,6 @@
   --sans: Inter, system-ui, sans-serif;
   --hand: Caveat, cursive;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --pill-shadow:
-    0 0 0 0.5px rgb(0 0 0 / 11%), 0 1px 2px -1px rgb(0 0 0 / 6%), 0 2px 4px rgb(0 0 0 / 4%);
   color-scheme: light;
 }
 
@@ -119,7 +117,15 @@ main {
   visibility: hidden;
   width: max-content;
 }
-.word a {
+.layer code {
+  font-family: var(--mono);
+  font-size: 0.74em;
+}
+.layer .milliseconds {
+  font-variant-numeric: tabular-nums;
+}
+.word a,
+.word .language {
   text-decoration: underline;
   text-decoration-color: #c4c4c4;
   text-decoration-thickness: 1px;
@@ -127,13 +133,27 @@ main {
   transition: text-decoration-color 150ms ease;
 }
 .word a:hover,
-.word a.is-focused {
+.word a.is-focused,
+.paragraph:has(.language-select:hover) .word .language,
+.paragraph:has(.language-select:focus-visible) .word .language {
   text-decoration-color: currentColor;
 }
-.word a.is-focused {
+.word a.is-focused,
+.paragraph:has(.language-select:focus-visible) .word .language {
   outline: 1px solid var(--ink);
   outline-offset: 2px;
   border-radius: 2px;
+}
+.language-select {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
 }
 
 .mark {
@@ -185,45 +205,6 @@ main {
   color: var(--green);
 }
 
-.install code {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--muted);
-  user-select: all;
-}
-
-.pill {
-  position: fixed;
-  z-index: 1;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: var(--pill-shadow);
-}
-.language {
-  top: 32px;
-  right: 32px;
-  cursor: pointer;
-}
-.language select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  font-size: 16px;
-  cursor: pointer;
-}
-.language:has(select:focus-visible) {
-  outline: 1px solid var(--ink);
-  outline-offset: 2px;
-}
-.meter {
-  bottom: 32px;
-  left: 32px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -247,13 +228,5 @@ main {
 @media (max-width: 640px) {
   main {
     padding: 64px 0 48px;
-  }
-  .language {
-    top: 16px;
-    right: 16px;
-  }
-  .meter {
-    position: static;
-    justify-self: start;
   }
 }

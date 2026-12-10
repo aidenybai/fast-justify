@@ -4,18 +4,17 @@ import "@fontsource/inter/400.css";
 import "@fontsource/nanum-myeongjo/400.css";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-serif-devanagari/400.css";
-import { breakLines, prepare, type Prepared } from "fast-justify";
-import { languages, type Language } from "./languages";
+import { breakLines, prepare, type Run } from "fast-justify";
+import { getRuns, getWordRuns, languages, type Language, type Segment } from "./languages";
 import { getFrames, type Frames, type Mode } from "./layout";
 import { getMeasure } from "./measure";
 import {
-  appendWord,
+  appendRun,
   createElement,
   createLayer,
   fadeOut,
   setWords,
   showFrame,
-  slideFrom,
   type Layer,
   type Motion,
 } from "./render";
@@ -36,29 +35,30 @@ interface TabView {
 
 interface Paragraph {
   language: Language;
-  prepared: Prepared;
   layer: Layer;
+  measure: (text: string, style: Segment | undefined) => number;
   lineHeight: number;
-  prepareMilliseconds: number;
+  figures: Intl.NumberFormat;
 }
 
 interface Layout {
-  frames: Frames;
   milliseconds: number;
+  runs: Run<Segment>[];
+  words: Run<Segment>[][];
+  languageWord: number;
+  frames: Frames;
 }
 
 interface Page {
   stage: HTMLElement;
   text: HTMLElement;
-  install: HTMLElement;
-  meter: HTMLElement;
+  select: HTMLSelectElement;
   tabs: TabView[];
   mode: Mode;
   language: Language;
   paragraph: Paragraph;
   layout: Layout;
   width: number;
-  height: number;
   autoplay: Animation | undefined;
 }
 
@@ -71,62 +71,75 @@ const TABS = [
 const DWELL_MILLISECONDS = 2600;
 const WARM_UP_RUNS = 8;
 const SAMPLE_MILLISECONDS = 2;
+const FIGURES = {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  numberingSystem: "latn",
+} satisfies Intl.NumberFormatOptions;
 
 // Chromium coarsens performance.now() to 100 µs without cross-origin isolation.
-const getTimed = <Value>(run: () => Value) => {
-  let value = run();
-  for (let warmUp = 1; warmUp < WARM_UP_RUNS; warmUp++) value = run();
-  let runs = 0;
+const getMilliseconds = (run: () => unknown) => {
+  for (let warmUp = 0; warmUp < WARM_UP_RUNS; warmUp++) run();
+  let samples = 0;
   const startedAt = performance.now();
   while (performance.now() - startedAt < SAMPLE_MILLISECONDS) {
-    value = run();
-    runs++;
+    run();
+    samples++;
   }
-  return { value, milliseconds: (performance.now() - startedAt) / runs };
+  return (performance.now() - startedAt) / samples;
 };
 
 const loadFont = (language: Language) =>
-  document.fonts.load(`1em ${language.family}`, language.text);
+  document.fonts.load(
+    `1em ${language.family}`,
+    getRuns(language, "0")
+      .map((run) => run.text)
+      .join(""),
+  );
 
 const createParagraph = (stage: HTMLElement, language: Language): Paragraph => {
   const layer = createLayer(stage, language);
-  const measure = getMeasure(layer.element, language.text);
-  const lineHeight = Number.parseFloat(getComputedStyle(layer.element).lineHeight);
-  const timed = getTimed(() => prepare(language.text, measure));
-  setWords(layer, timed.value.words);
+  const figures = new Intl.NumberFormat(language.id, FIGURES);
   return {
     language,
-    prepared: timed.value,
     layer,
-    lineHeight,
-    prepareMilliseconds: timed.milliseconds,
+    measure: getMeasure(layer.element, getRuns(language, figures.format(0))),
+    lineHeight: Number.parseFloat(getComputedStyle(layer.element).lineHeight),
+    figures,
   };
 };
 
 const getLayout = (paragraph: Paragraph, width: number): Layout => {
-  const fitted = getTimed(
-    () => breakLines(paragraph.prepared, width, paragraph.language.options).lines,
+  const language = paragraph.language;
+  const placeholder = getRuns(language, paragraph.figures.format(0));
+  const milliseconds = getMilliseconds(() =>
+    breakLines(prepare(placeholder, paragraph.measure), width, language.options),
   );
+  const runs = getRuns(language, paragraph.figures.format(milliseconds));
+  const prepared = prepare(runs, paragraph.measure);
+  const words = getWordRuns(runs, prepared.words);
   return {
+    milliseconds,
+    runs,
+    words,
+    languageWord: words.findIndex((wordRuns) =>
+      wordRuns.some((run) => run.style?.kind === "language"),
+    ),
     frames: getFrames(
-      paragraph.prepared,
-      fitted.value,
+      prepared,
+      breakLines(prepared, width, language.options).lines,
       width,
       paragraph.lineHeight,
-      paragraph.language.direction === "rtl",
+      language.direction === "rtl",
     ),
-    milliseconds: paragraph.prepareMilliseconds + fitted.milliseconds,
   };
 };
 
-const setText = (element: HTMLElement, language: Language) => {
+const setText = (element: HTMLElement, language: Language, runs: readonly Run<Segment>[]) => {
   element.lang = language.id;
   element.dir = language.direction;
   element.replaceChildren();
-  for (const [index, word] of language.text.split(" ").entries()) {
-    if (index > 0) element.append(" ");
-    appendWord(element, word, true);
-  }
+  for (const run of runs) appendRun(element, run, true);
 };
 
 const showNotes = (page: Page) => {
@@ -137,15 +150,25 @@ const showNotes = (page: Page) => {
   }
 };
 
+const showMode = (page: Page, motion: Motion) => {
+  const frame = page.layout.frames[page.mode];
+  const placement = frame.placements[page.layout.languageWord];
+  page.select.style.transform = `translate(${placement.x}px, ${placement.y}px)`;
+  page.select.style.width = `${placement.width}px`;
+  page.select.style.height = `${page.paragraph.lineHeight}px`;
+  showFrame(page.paragraph.layer, frame, motion);
+};
+
 const render = (page: Page, motion: Motion) => {
   const frames = page.layout.frames;
   const height = Math.max(frames.ragged.height, frames.justified.height, frames.fitted.height);
-  if (motion === "enter" && page.height > 0) slideFrom(page.install, page.height - height);
-  page.height = height;
   page.stage.style.height = `${height}px`;
-  page.meter.textContent = `${page.layout.milliseconds.toFixed(2)} ms`;
+  for (const element of page.text.getElementsByClassName("milliseconds")) {
+    element.textContent = page.paragraph.figures.format(page.layout.milliseconds);
+  }
+  setWords(page.paragraph.layer, page.layout.words);
   showNotes(page);
-  showFrame(page.paragraph.layer, frames[page.mode], motion);
+  showMode(page, motion);
 };
 
 const selectMode = (page: Page, mode: Mode) => {
@@ -154,7 +177,7 @@ const selectMode = (page: Page, mode: Mode) => {
   page.stage.dataset.mode = mode;
   for (const tab of page.tabs) tab.button.setAttribute("aria-pressed", String(tab.mode === mode));
   showNotes(page);
-  showFrame(page.paragraph.layer, page.layout.frames[mode], "morph");
+  showMode(page, "morph");
 };
 
 const play = (page: Page, tabIndex: number) => {
@@ -175,7 +198,7 @@ const changeLanguage = async (page: Page, language: Language) => {
   page.stage.dir = language.direction;
   page.paragraph = createParagraph(page.stage, language);
   page.layout = getLayout(page.paragraph, page.width);
-  setText(page.text, language);
+  setText(page.text, language, page.layout.runs);
   render(page, "enter");
 };
 
@@ -191,22 +214,15 @@ const createTabs = (stage: HTMLElement) =>
     return { mode: tab.mode, button, progress, note };
   });
 
-const createLanguagePicker = (onChange: (language: Language) => void) => {
-  const picker = createElement("label", "pill language");
-  const name = createElement("span", undefined, languages[0].name);
-  const select = createElement("select");
+const createLanguageSelect = () => {
+  const select = createElement("select", "language-select");
   select.setAttribute("aria-label", "Language");
   for (const language of languages) {
     const option = createElement("option", undefined, language.name);
     option.lang = language.id;
     select.append(option);
   }
-  select.addEventListener("change", () => {
-    name.textContent = languages[select.selectedIndex].name;
-    onChange(languages[select.selectedIndex]);
-  });
-  picker.append(name, select);
-  return picker;
+  return select;
 };
 
 const listenForFocus = (page: Page) => {
@@ -226,18 +242,14 @@ const start = async (app: HTMLElement) => {
   stage.dataset.mode = TABS[0].mode;
   stage.setAttribute("aria-hidden", "true");
   const text = createElement("p", "visually-hidden");
-  setText(text, language);
+  const select = createLanguageSelect();
   const tabs = createTabs(stage);
   const nav = createElement("nav", "tabs");
   nav.setAttribute("aria-label", "Alignment");
   nav.append(...tabs.map((tab) => tab.button));
   const article = createElement("article", "paragraph");
-  article.append(text, stage);
-  const install = createElement("p", "install");
-  install.append(createElement("code", undefined, "npm i fast-justify"));
-  const meter = createElement("output", "pill meter");
-  meter.title = "prepare + breakLines";
-  app.append(nav, article, install, meter);
+  article.append(select, text, stage);
+  app.append(nav, article);
   await Promise.all([
     loadFont(language),
     document.fonts.load("12px Inter"),
@@ -248,20 +260,21 @@ const start = async (app: HTMLElement) => {
   const page: Page = {
     stage,
     text,
-    install,
-    meter,
+    select,
     tabs,
     mode: TABS[0].mode,
     language,
     paragraph,
     layout: getLayout(paragraph, width),
     width,
-    height: 0,
     autoplay: undefined,
   };
-  app.append(createLanguagePicker((next) => void changeLanguage(page, next)));
+  setText(text, language, page.layout.runs);
   render(page, "enter");
   document.body.classList.add("ready");
+  select.addEventListener("change", () => {
+    void changeLanguage(page, languages[select.selectedIndex]);
+  });
   for (const tab of tabs) {
     tab.button.addEventListener("click", () => {
       page.autoplay?.cancel();

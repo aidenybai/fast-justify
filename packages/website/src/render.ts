@@ -1,4 +1,5 @@
-import { LINKS, type Language } from "./languages";
+import type { Run } from "fast-justify";
+import type { Language, Segment } from "./languages";
 import type { Frame, Mark, Placement } from "./layout";
 
 export type Motion = "instant" | "morph" | "enter";
@@ -45,17 +46,21 @@ export const createElement = <Tag extends keyof HTMLElementTagNameMap>(
 
 const isReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export const appendWord = (parent: HTMLElement, word: string, isFocusable: boolean) => {
-  for (const [text, href] of LINKS) {
-    const index = word.indexOf(text);
-    if (index === -1) continue;
-    const link = createElement("a", undefined, text);
-    link.href = href;
-    if (!isFocusable) link.tabIndex = -1;
-    parent.append(word.slice(0, index), link, word.slice(index + text.length));
+export const appendRun = (parent: HTMLElement, run: Run<Segment>, isFocusable: boolean) => {
+  if (run.style === undefined) {
+    parent.append(run.text);
     return;
   }
-  parent.append(word);
+  if (run.style.kind !== "link") {
+    parent.append(
+      createElement(run.style.kind === "code" ? "code" : "span", run.style.kind, run.text),
+    );
+    return;
+  }
+  const link = createElement("a", undefined, run.text);
+  link.href = run.style.href;
+  if (!isFocusable) link.tabIndex = -1;
+  parent.append(link);
 };
 
 export const fadeOut = (element: HTMLElement) => {
@@ -93,13 +98,17 @@ export const createLayer = (parent: HTMLElement, language: Language): Layer => {
   return { element, words: [], marks: new Map() };
 };
 
-export const setWords = (layer: Layer, words: string[]) => {
-  layer.words = words.map((word) => {
-    const element = createElement("span", "word");
-    appendWord(element, word, false);
-    return element;
-  });
-  layer.element.append(...layer.words);
+export const setWords = (layer: Layer, words: readonly Run<Segment>[][]) => {
+  if (layer.words.length === 0) {
+    layer.words = words.map(() => createElement("span", "word"));
+    layer.element.append(...layer.words);
+  }
+  for (const [index, runs] of words.entries()) {
+    const element = layer.words[index];
+    if (element.textContent === runs.map((run) => run.text).join("")) continue;
+    element.replaceChildren();
+    for (const run of runs) appendRun(element, run, false);
+  }
 };
 
 const createMark = (layer: Layer, afterWord: number) => {
@@ -208,12 +217,4 @@ export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
     });
   }
   showMarks(layer, frame.marks, motion, isReduced);
-};
-
-export const slideFrom = (element: HTMLElement, offset: number) => {
-  if (offset === 0 || isReducedMotion()) return;
-  element.animate(
-    [{ transform: `translateY(${offset}px)` }, { transform: "translateY(0px)" }],
-    MORPH,
-  );
 };

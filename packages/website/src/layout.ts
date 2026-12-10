@@ -11,6 +11,7 @@ export interface SetLine {
 export interface Placement {
   x: number;
   y: number;
+  width: number;
   letterSpacing: number;
 }
 
@@ -133,11 +134,15 @@ const getJustifiedMarks = (geometry: Geometry, setting: Setting) =>
 const getFrame = (geometry: Geometry, setting: Setting, marks: Mark[]): Frame => {
   const getX = (x: number, width: number) => (geometry.isRtl ? geometry.width - x - width : x);
   return {
-    placements: Array.from(setting.starts, (start, wordIndex) => ({
-      x: getX(start, setting.ends[wordIndex] - start),
-      y: setting.lineIndexes[wordIndex] * geometry.lineHeight,
-      letterSpacing: setting.lines[setting.lineIndexes[wordIndex]].letterSpacing,
-    })),
+    placements: Array.from(setting.starts, (start, wordIndex) => {
+      const width = setting.ends[wordIndex] - start;
+      return {
+        x: getX(start, width),
+        y: setting.lineIndexes[wordIndex] * geometry.lineHeight,
+        width,
+        letterSpacing: setting.lines[setting.lineIndexes[wordIndex]].letterSpacing,
+      };
+    }),
     marks: marks.map((mark) => ({ ...mark, x: getX(mark.x, mark.width) })),
     height: setting.lines.length * geometry.lineHeight,
   };
