@@ -89,6 +89,18 @@ const getMilliseconds = (run: () => unknown) => {
   return (performance.now() - startedAt) / samples;
 };
 
+const waitForStyleSheets = () =>
+  Promise.all(
+    Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'), (link) =>
+      link.sheet === null
+        ? new Promise((resolve, reject) => {
+            link.addEventListener("load", resolve);
+            link.addEventListener("error", reject);
+          })
+        : undefined,
+    ),
+  );
+
 const loadFont = (language: Language) =>
   document.fonts.load(
     `1em ${language.family}`,
@@ -250,6 +262,7 @@ const start = async (app: HTMLElement) => {
   const article = createElement("article", "paragraph");
   article.append(select, text, stage);
   app.append(nav, article);
+  await waitForStyleSheets();
   await Promise.all([
     loadFont(language),
     document.fonts.load("12px Inter"),
