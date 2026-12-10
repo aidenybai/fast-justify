@@ -15,6 +15,7 @@ const PLAIN_WORD = /^[A-Za-z][a-z]*$/;
 
 const SYMBOLS = 27;
 const DOT = 46;
+const SPACE = 32;
 
 interface PatternTrie {
   children: Int16Array;
@@ -39,39 +40,35 @@ const getExceptionBreaks = (entry: string) => {
 };
 
 const createTrie = (source: string): PatternTrie => {
-  const entries = source.split(" ");
-  const prefixes = new Set<string>();
-  let valueCount = 0;
-  for (const entry of entries) {
-    const key = entry.replace(/\d/g, "");
-    for (let end = 1; end <= key.length; end++) prefixes.add(key.slice(0, end));
-    valueCount += key.length + 1;
-  }
-  const trie: PatternTrie = {
-    children: new Int16Array((prefixes.size + 1) * SYMBOLS),
-    valueStarts: new Int32Array(prefixes.size + 1).fill(-1),
-    values: new Uint8Array(valueCount),
-  };
+  const capacity = source.length + 1;
+  const children = new Int16Array(capacity * SYMBOLS);
+  const valueStarts = new Int32Array(capacity).fill(-1);
+  const values = new Uint8Array(capacity);
   let nodeCount = 1;
+  let node = 0;
   let valueStart = 0;
-  for (const entry of entries) {
-    let node = 0;
-    let valueIndex = valueStart;
-    for (let index = 0; index < entry.length; index++) {
-      const code = entry.charCodeAt(index);
-      if (code >= 48 && code <= 57) {
-        trie.values[valueIndex] = code - 48;
-        continue;
-      }
+  let valueIndex = 0;
+  for (let index = 0; index <= source.length; index++) {
+    const code = index < source.length ? source.charCodeAt(index) : SPACE;
+    if (code === SPACE) {
+      valueStarts[node] = valueStart;
+      valueStart = valueIndex + 1;
+      valueIndex = valueStart;
+      node = 0;
+    } else if (code >= 48 && code <= 57) {
+      values[valueIndex] = code - 48;
+    } else {
       valueIndex++;
       const slot = node * SYMBOLS + getSymbol(code);
-      if (trie.children[slot] === 0) trie.children[slot] = nodeCount++;
-      node = trie.children[slot];
+      if (children[slot] === 0) children[slot] = nodeCount++;
+      node = children[slot];
     }
-    trie.valueStarts[node] = valueStart;
-    valueStart = valueIndex + 1;
   }
-  return trie;
+  return {
+    children: children.slice(0, nodeCount * SYMBOLS),
+    valueStarts: valueStarts.slice(0, nodeCount),
+    values: values.slice(0, valueStart),
+  };
 };
 
 const TRIE = createTrie(patterns);
