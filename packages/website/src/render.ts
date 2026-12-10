@@ -1,97 +1,191 @@
-import type { Line, Prepared } from "fast-justify";
+import { LINKS, type Language } from "./languages";
+import type { Frame, Mark } from "./layout";
 
-interface Piece {
-  text: string;
-  width: number;
+export type Motion = "instant" | "morph" | "enter";
+
+interface MarkView {
+  element: HTMLElement;
+  line: HTMLElement;
+  start: HTMLElement;
+  end: HTMLElement;
 }
 
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+export interface Layer {
+  element: HTMLElement;
+  words: HTMLElement[];
+  marks: Map<number, MarkView>;
+}
 
-const countGraphemes = (text: string) => [...graphemeSegmenter.segment(text)].length;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+const MORPH = { duration: 700, easing: "cubic-bezier(0.645, 0.045, 0.355, 1)" };
+const REVEAL = { duration: 520, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+const EXIT = { duration: 200, easing: "ease-out" };
+const ENTER_RISE = 6;
+const ENTER_STAGGER_PER_PIXEL = 1.2;
+const MARK_INSET = 0.75;
+const MARK_DELAY_AFTER_MORPH = 420;
+const MARK_DELAY_AFTER_ENTER = 520;
 
-const getPiece = (prepared: Prepared, line: Line, wordIndex: number): Piece => {
-  const word = prepared.words[wordIndex];
-  const pieceStart = wordIndex === line.start ? (line.startOffset ?? 0) : 0;
-  const isLastWord = wordIndex === line.end - 1;
-  const pieceEnd = isLastWord && line.endOffset !== undefined ? line.endOffset : word.length;
-  const hasHyphen = isLastWord && line.isHyphenated;
-  const fragments = prepared.hyphenation?.[wordIndex];
-  if ((pieceStart === 0 && pieceEnd === word.length && !hasHyphen) || fragments === undefined) {
-    return { text: word, width: prepared.widths[wordIndex + 1] - prepared.widths[wordIndex] };
-  }
-  const index =
-    fragments.offsets.indexOf(pieceStart) * fragments.offsets.length +
-    fragments.offsets.indexOf(pieceEnd);
-  return {
-    text: `${word.slice(pieceStart, pieceEnd)}${hasHyphen ? "-" : ""}`,
-    width: hasHyphen ? fragments.hyphenWidths[index] : fragments.widths[index],
-  };
-};
-
-/** Renders fitted lines as positioned word spans, placed with the engine's own measured widths. */
-export const renderLines = (
-  root: HTMLElement,
-  prepared: Prepared,
-  lines: Line[],
-  lineHeight: number,
+export const createElement = <Tag extends keyof HTMLElementTagNameMap>(
+  tag: Tag,
+  className?: string,
+  text?: string,
 ) => {
-  const words = document.createDocumentFragment();
-  for (const [lineIndex, line] of lines.entries()) {
-    let x = -line.startHang;
-    const y = lineIndex * lineHeight;
-    for (let wordIndex = line.start; wordIndex < line.end; wordIndex++) {
-      const piece = getPiece(prepared, line, wordIndex);
-      const span = document.createElement("span");
-      span.className = "word";
-      span.textContent = piece.text;
-      span.style.transform = `translate(${x}px, ${y}px)`;
-      span.style.letterSpacing = `${line.letterSpacing}px`;
-      words.append(span);
-      x +=
-        piece.width +
-        countGraphemes(piece.text) * line.letterSpacing +
-        prepared.space +
-        line.wordSpacing +
-        line.letterSpacing;
-    }
-  }
-  root.replaceChildren(words);
-  root.style.height = `${lines.length * lineHeight}px`;
+  const element = document.createElement(tag);
+  if (className !== undefined) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
 };
 
-/** The browser's algorithm: take words while they fit, then optionally spread the leftover across the gaps. */
-export const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean) => {
-  const lines: Line[] = [];
-  let start = 0;
-  while (start < prepared.words.length) {
-    let end = start + 1;
-    while (
-      end < prepared.words.length &&
-      prepared.widths[end + 1] - prepared.widths[start] + (end - start) * prepared.space <= width
-    ) {
-      end++;
-    }
-    const gaps = end - start - 1;
-    const natural = prepared.widths[end] - prepared.widths[start] + gaps * prepared.space;
-    const isLast = end === prepared.words.length;
-    const wordSpacing = isJustified && !isLast && gaps > 0 ? (width - natural) / gaps : 0;
-    lines.push({
-      start,
-      end,
-      width,
-      naturalWidth: natural,
-      wordSpacing,
-      letterSpacing: 0,
-      endHang: 0,
-      startHang: 0,
-      residual: isLast ? 0 : width - natural - wordSpacing * gaps,
-      isRelaxed: false,
-      demerits: 0,
-      isLast,
-      isHyphenated: false,
-      fitness: 1,
-    });
-    start = end;
+export const isReducedMotion = () => matchMedia(REDUCED_MOTION).matches;
+
+export const appendWord = (parent: HTMLElement, word: string, isFocusable: boolean) => {
+  for (const [text, href] of LINKS) {
+    const index = word.indexOf(text);
+    if (index === -1) continue;
+    const link = createElement("a", undefined, text);
+    link.href = href;
+    if (!isFocusable) link.tabIndex = -1;
+    parent.append(word.slice(0, index), link, word.slice(index + text.length));
+    return;
   }
-  return lines;
+  parent.append(word);
+};
+
+export const fadeOut = (element: HTMLElement) => {
+  const animation = element.animate([{ opacity: 1 }, { opacity: 0 }], {
+    ...EXIT,
+    fill: "forwards",
+  });
+  animation.onfinish = () => element.remove();
+};
+
+const getTranslate = (x: number, y: number) => `translate(${x}px, ${y}px)`;
+
+const setTransforms = (
+  elements: HTMLElement[],
+  transforms: string[],
+  timing: KeyframeAnimationOptions | undefined,
+) => {
+  const currents =
+    timing === undefined ? [] : elements.map((element) => getComputedStyle(element).transform);
+  for (const [index, element] of elements.entries()) {
+    for (const animation of element.getAnimations()) animation.cancel();
+    element.style.transform = transforms[index];
+    if (timing !== undefined) {
+      element.animate([{ transform: currents[index] }, { transform: transforms[index] }], timing);
+    }
+  }
+};
+
+export const createLayer = (parent: HTMLElement, language: Language): Layer => {
+  const element = createElement("div", "layer");
+  element.lang = language.id;
+  element.dir = language.direction;
+  element.style.fontFamily = `${language.family}, serif`;
+  parent.append(element);
+  return { element, words: [], marks: new Map() };
+};
+
+export const setWords = (layer: Layer, words: string[]) => {
+  layer.words = words.map((word) => {
+    const element = createElement("span", "word");
+    appendWord(element, word, false);
+    return element;
+  });
+  layer.element.append(...layer.words);
+};
+
+const createMark = (layer: Layer, afterWord: number) => {
+  const view = {
+    element: createElement("span", "mark"),
+    line: createElement("span", "mark-line"),
+    start: createElement("span", "mark-tick"),
+    end: createElement("span", "mark-tick"),
+  };
+  view.element.append(view.line, view.start, view.end);
+  layer.element.append(view.element);
+  layer.marks.set(afterWord, view);
+  return view;
+};
+
+const drawMark = (view: MarkView, width: number, delay: number, isReduced: boolean) => {
+  const timing = { ...REVEAL, delay, fill: "backwards" } satisfies KeyframeAnimationOptions;
+  view.element.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+  if (isReduced) return;
+  const middle = `translateX(${width / 2}px)`;
+  view.line.animate(
+    [{ transform: `${middle} scaleX(0)` }, { transform: `scaleX(${width})` }],
+    timing,
+  );
+  view.start.animate([{ transform: middle }, { transform: "translateX(0px)" }], timing);
+  view.end.animate([{ transform: middle }, { transform: `translateX(${width}px)` }], timing);
+};
+
+const showMarks = (layer: Layer, marks: Mark[], motion: Motion, isReduced: boolean) => {
+  const kept = new Set(marks.map((mark) => mark.afterWord));
+  for (const [afterWord, view] of layer.marks) {
+    if (kept.has(afterWord)) continue;
+    layer.marks.delete(afterWord);
+    if (motion === "instant") view.element.remove();
+    else fadeOut(view.element);
+  }
+  for (const mark of marks) {
+    const width = Math.max(0, mark.width - 2 * MARK_INSET);
+    const transforms = [
+      getTranslate(mark.x + MARK_INSET, mark.y),
+      `scaleX(${width})`,
+      "translateX(0px)",
+      `translateX(${width}px)`,
+    ];
+    const existing = layer.marks.get(mark.afterWord);
+    const view = existing ?? createMark(layer, mark.afterWord);
+    const isMorphing = existing !== undefined && motion === "morph" && !isReduced;
+    setTransforms(
+      [view.element, view.line, view.start, view.end],
+      transforms,
+      isMorphing ? MORPH : undefined,
+    );
+    if (existing !== undefined || motion === "instant") continue;
+    drawMark(
+      view,
+      width,
+      motion === "morph" ? MARK_DELAY_AFTER_MORPH : MARK_DELAY_AFTER_ENTER,
+      isReduced,
+    );
+  }
+};
+
+export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
+  const isReduced = isReducedMotion();
+  const transforms = frame.placements.map((placement) => getTranslate(placement.x, placement.y));
+  setTransforms(layer.words, transforms, motion === "morph" && !isReduced ? MORPH : undefined);
+  for (const [index, element] of layer.words.entries()) {
+    const placement = frame.placements[index];
+    element.style.letterSpacing = `${placement.letterSpacing}px`;
+    if (motion !== "enter") continue;
+    const timing = {
+      ...REVEAL,
+      delay: placement.y * ENTER_STAGGER_PER_PIXEL,
+      fill: "backwards",
+    } satisfies KeyframeAnimationOptions;
+    element.animate(
+      isReduced
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [
+            { opacity: 0, transform: getTranslate(placement.x, placement.y + ENTER_RISE) },
+            { opacity: 1, transform: transforms[index] },
+          ],
+      timing,
+    );
+  }
+  showMarks(layer, frame.marks, motion, isReduced);
+};
+
+export const slideFrom = (element: HTMLElement, offset: number) => {
+  if (offset === 0 || isReducedMotion()) return;
+  element.animate(
+    [{ transform: `translateY(${offset}px)` }, { transform: "translateY(0px)" }],
+    MORPH,
+  );
 };

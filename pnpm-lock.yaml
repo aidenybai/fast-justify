@@ -194,6 +194,21 @@ importers:
       '@fontsource-variable/eb-garamond':
         specifier: ^5.3.0
         version: 5.3.1
+      '@fontsource/caveat':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/inter':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/nanum-myeongjo':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/noto-naskh-arabic':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/noto-serif-devanagari':
+        specifier: ^5.3.1
+        version: 5.3.1
     devDependencies:
       '@types/node':
         specifier: ^22
@@ -333,6 +348,9 @@ packages:
   '@fontsource/montserrat@5.3.1':
     resolution: {integrity: sha512-VdIu3cnNYsyqT7MNt6IV9vLdSjFnoI+ZoZwSoY6Rs28fWKsd9kZ76JcwE2i9ONC98Tkadvrhjy838WMnGa+NwQ==}
 
+  '@fontsource/nanum-myeongjo@5.3.1':
+    resolution: {integrity: sha512-YdQ1JG2v8w/kBT3hss0qcM5wl8/gfX22rz22hc7/+H9F19PVS0nyY+fW6sCA4Z22DM1rzImGcwgqJ0BGEAYV0Q==}
+
   '@fontsource/noto-color-emoji@5.3.4':
     resolution: {integrity: sha512-SmpcRtZayq21607P1zXEY9YqaW+33RDIueZnObdkmtbhXoC1PMNAz3QNNoitUanPJiJdjOr095nrxsuGWIDn/w==}
 
@@ -389,6 +407,9 @@ packages:
 
   '@fontsource/noto-sans@5.3.1':
     resolution: {integrity: sha512-jCGTbYXOPiAZJXQdxQU9DXhjBxLyfd4htSC8rcy0S7KQg0jsHQ7XfCasA4Uoth4ehDe4r+dhSpFb+Jy7ZRoohA==}
+
+  '@fontsource/noto-serif-devanagari@5.3.1':
+    resolution: {integrity: sha512-Vlx+hNzYRKGCyXKMOLjDrqmyznC/ceJkmMkZPfzAtVeQ559AXMplLSA5h3KM8g5jquez76YowLA554RBSugbXQ==}
 
   '@fontsource/noto-serif@5.3.1':
     resolution: {integrity: sha512-jcyHu5i85asa4Vy7wo80f54W1qHqc5fDon2xbxBkM3yRkVn4KEsuTAOXPmRbvTH3D7ZSASl0Hz5d7/I24yVjLA==}
@@ -2136,6 +2157,8 @@ snapshots:
 
   '@fontsource/montserrat@5.3.1': {}
 
+  '@fontsource/nanum-myeongjo@5.3.1': {}
+
   '@fontsource/noto-color-emoji@5.3.4': {}
 
   '@fontsource/noto-naskh-arabic@5.3.1': {}
@@ -2173,6 +2196,8 @@ snapshots:
   '@fontsource/noto-sans-thai@5.3.1': {}
 
   '@fontsource/noto-sans@5.3.1': {}
+
+  '@fontsource/noto-serif-devanagari@5.3.1': {}
 
   '@fontsource/noto-serif@5.3.1': {}
 
