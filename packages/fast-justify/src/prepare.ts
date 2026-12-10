@@ -101,6 +101,7 @@ const getFragments = (
   const hyphenWidths = new Float64Array(count * count);
   const characters = new Float64Array(count * count);
   const isExplicit = offsets.map((offset) => explicitOffsets.has(offset));
+  const isSingleUnit = isSingleUnitGraphemes(word);
   for (let startIndex = 0; startIndex < count - 1; startIndex++) {
     for (let endIndex = startIndex + 1; endIndex < count; endIndex++) {
       const cell = startIndex * count + endIndex;
@@ -113,7 +114,9 @@ const getFragments = (
           ? widths[cell]
           : measurePiece(offsets[startIndex], offsets[endIndex], true);
       }
-      characters[cell] = countGraphemes(word.slice(offsets[startIndex], offsets[endIndex]));
+      characters[cell] = isSingleUnit
+        ? offsets[endIndex] - offsets[startIndex]
+        : countGraphemes(word.slice(offsets[startIndex], offsets[endIndex]));
     }
   }
   return {
@@ -121,11 +124,13 @@ const getFragments = (
     widths,
     hyphenWidths,
     characters,
+    startProtrusions: undefined,
+    hyphenProtrusion: undefined,
     isExplicit: isExplicit.includes(true) ? isExplicit : undefined,
   };
 };
 
-/** Measure a paragraph once, to solve it at any width. */
+/** Measure a paragraph once, to break it into lines at any width. */
 export const prepare = <Style = undefined>(
   input: string | readonly Run<Style>[],
   measure: (text: string, style: Style | undefined) => number,
@@ -191,9 +196,10 @@ export const prepare = <Style = undefined>(
       startHangs[wordIndex] = Math.min(width, measureSource(start, start + quote.length, false));
     widths[wordIndex + 1] = widths[wordIndex] + width;
     characters[wordIndex + 1] = characters[wordIndex] + countGraphemes(word);
-    const explicitOffsets = word.includes(NBSP)
-      ? []
-      : Array.from(word.matchAll(EXPLICIT_HYPHEN), (match) => match.index + 1);
+    const explicitOffsets =
+      !(word.includes("-") || word.includes("\u2010")) || word.includes(NBSP)
+        ? []
+        : Array.from(word.matchAll(EXPLICIT_HYPHEN), (match) => match.index + 1);
     if (explicitOffsets.length > 0) {
       hyphenation ??= Array.from<WordFragments | undefined>({ length: words.length });
       hyphenation[wordIndex] = getFragments(
@@ -206,7 +212,19 @@ export const prepare = <Style = undefined>(
       );
     }
   }
-  return { words, widths, characters, endHangs, startHangs, space, starts, hyphenation };
+  return {
+    words,
+    widths,
+    characters,
+    endHangs,
+    startHangs,
+    startProtrusions: undefined,
+    endProtrusions: undefined,
+    kerning: undefined,
+    space,
+    starts,
+    hyphenation,
+  };
 };
 
 /** Add measured breaks inside words, from a hyphenation dictionary. */
@@ -247,7 +265,9 @@ export const addHyphenation = (
     return getFragments(
       word,
       prepared.widths[wordIndex + 1] - prepared.widths[wordIndex],
-      [...new Set([...offsets, ...explicitOffsets])].sort((left, right) => left - right),
+      explicitOffsets.size === 0
+        ? offsets
+        : [...new Set([...offsets, ...explicitOffsets])].sort((left, right) => left - right),
       explicitOffsets,
       (pieceStart, pieceEnd, hasHyphen) =>
         measurePiece(`${word.slice(pieceStart, pieceEnd)}${hasHyphen ? "-" : ""}`),
@@ -264,7 +284,7 @@ export const addKerning = (
   const kerning = new Float64Array(prepared.words.length);
   const measureText = (text: string, wordIndex: number) => {
     const width = measure(text, wordIndex);
-    if (!Number.isFinite(width)) throw new InvalidInputError("Invalid measured kerning width");
+    if (!isFiniteNonnegative(width)) throw new InvalidInputError("Invalid measured kerning width");
     return width;
   };
   for (let wordIndex = 1; wordIndex < prepared.words.length; wordIndex++) {
