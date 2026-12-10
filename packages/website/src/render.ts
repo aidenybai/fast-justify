@@ -25,14 +25,16 @@ interface Snapshot {
 }
 
 const MORPH = { duration: 700, easing: "cubic-bezier(0.645, 0.045, 0.355, 1)" };
-const REVEAL = { duration: 520, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+const REVEAL = { duration: 500, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
 const EXIT = { duration: 200, easing: "ease-out" };
 const ENTER_RISE = 6;
+const ENTER_BLUR = 4;
+const ENTER_DELAY = 40;
+const ENTER_STAGGER_PER_PIXEL = 0.8;
 const WRAP_SHIFT = 10;
-const ENTER_STAGGER_PER_PIXEL = 1.2;
 const MARK_INSET = 0.75;
 const MARK_DELAY_AFTER_MORPH = 420;
-const MARK_DELAY_AFTER_ENTER = 520;
+const MARK_DELAY_AFTER_ENTER = 460;
 const GUIDE_DELAY_AFTER_ENTER = 160;
 const GUIDE_CLASSES = ["mark guide guide-start", "mark guide guide-end"];
 
@@ -220,8 +222,12 @@ const getEnterKeyframes = (placement: Placement, isReduced: boolean) =>
   isReduced
     ? [{ opacity: 0 }, { opacity: 1 }]
     : [
-        { opacity: 0, transform: getTranslate(placement.x, placement.y + ENTER_RISE) },
-        { opacity: 1, transform: getTranslate(placement.x, placement.y) },
+        {
+          opacity: 0,
+          filter: `blur(${ENTER_BLUR}px)`,
+          transform: getTranslate(placement.x, placement.y + ENTER_RISE),
+        },
+        { opacity: 1, filter: "blur(0px)", transform: getTranslate(placement.x, placement.y) },
       ];
 
 export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
@@ -238,7 +244,7 @@ export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
     if (motion !== "enter") continue;
     element.animate(getEnterKeyframes(placement, isReduced), {
       ...REVEAL,
-      delay: placement.y * ENTER_STAGGER_PER_PIXEL,
+      delay: ENTER_DELAY + placement.y * ENTER_STAGGER_PER_PIXEL,
       fill: "backwards",
     });
   }

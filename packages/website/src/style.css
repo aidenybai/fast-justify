@@ -50,6 +50,9 @@ main {
   flex-wrap: wrap;
   gap: 4px 18px;
 }
+.ready .tabs {
+  animation: enter 500ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
 .tab {
   position: relative;
   padding: 0 0 3px;
@@ -236,6 +239,25 @@ main {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(6px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ready .tabs {
+    animation-name: fade-in;
+  }
 }
 
 @media (max-width: 760px) {
