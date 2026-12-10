@@ -44,6 +44,30 @@ const DOMINANCE_MARGIN = 1e-9;
 const getLineWidth = (widths: readonly number[], lineIndex: number) =>
   widths[Math.min(lineIndex, widths.length - 1)];
 
+const createArrays = (length: number, floatCount: number, intCount: number, byteCount: number) => {
+  let floatOffset = 0;
+  let intOffset = floatCount * length * Float64Array.BYTES_PER_ELEMENT;
+  let byteOffset = intOffset + intCount * length * Int32Array.BYTES_PER_ELEMENT;
+  const buffer = new ArrayBuffer(byteOffset + byteCount * length);
+  return {
+    takeFloats: () => {
+      const view = new Float64Array(buffer, floatOffset, length);
+      floatOffset += length * Float64Array.BYTES_PER_ELEMENT;
+      return view;
+    },
+    takeInts: () => {
+      const view = new Int32Array(buffer, intOffset, length);
+      intOffset += length * Int32Array.BYTES_PER_ELEMENT;
+      return view;
+    },
+    takeBytes: () => {
+      const view = new Uint8Array(buffer, byteOffset, length);
+      byteOffset += length;
+      return view;
+    },
+  };
+};
+
 const createSearch = (
   widths: readonly number[],
   targetLines: number,
@@ -51,7 +75,7 @@ const createSearch = (
 ): Search => {
   const lineCount = targetLines > 0 ? targetLines + 1 : widths.length;
   const stateCount = FITNESS_CLASSES * lineCount;
-  const costs = new Float64Array((breakCount + 1) * stateCount);
+  const arrays = createArrays((breakCount + 1) * stateCount, 1, 1, 0);
   return {
     widths,
     lineCount,
@@ -59,8 +83,8 @@ const createSearch = (
     openLineCount: targetLines > 0 ? targetLines : lineCount,
     finalOffset: targetLines * FITNESS_CLASSES,
     finalCount: targetLines > 0 ? FITNESS_CLASSES : stateCount,
-    costs,
-    previous: new Int32Array(costs.length),
+    costs: arrays.takeFloats(),
+    previous: arrays.takeInts(),
     candidates: 0,
   };
 };
@@ -297,21 +321,22 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
   }
   const size = lastBreak + 1;
   const noBreakSpaces = prepared.noBreakSpaces;
-  const words = new Int32Array(size);
-  const lastWords = new Int32Array(size);
+  const arrays = createArrays(size, 4, noBreakSpaces === undefined ? 4 : 6, 1);
+  const words = arrays.takeInts();
+  const lastWords = arrays.takeInts();
   const graph: BreakGraph = {
     lastBreak,
     words,
-    parts: new Int32Array(size),
-    offsets: new Int32Array(size),
-    isExplicit: new Uint8Array(size),
+    parts: arrays.takeInts(),
+    offsets: arrays.takeInts(),
+    isExplicit: arrays.takeBytes(),
     lastWords,
-    startNaturals: new Float64Array(size),
-    endNaturals: new Float64Array(size),
-    startCharacters: new Float64Array(size),
-    endCharacters: new Float64Array(size),
-    startSpaces: noBreakSpaces === undefined ? words : new Int32Array(size),
-    endSpaces: noBreakSpaces === undefined ? lastWords : new Int32Array(size),
+    startNaturals: arrays.takeFloats(),
+    endNaturals: arrays.takeFloats(),
+    startCharacters: arrays.takeFloats(),
+    endCharacters: arrays.takeFloats(),
+    startSpaces: noBreakSpaces === undefined ? words : arrays.takeInts(),
+    endSpaces: noBreakSpaces === undefined ? lastWords : arrays.takeInts(),
   };
   const widths = prepared.widths;
   const characters = prepared.characters;
@@ -431,8 +456,12 @@ const countPieceCharacters = (
   );
 };
 
-const getStartHangs = (prepared: Prepared, graph: BreakGraph, options: Options) => {
-  const hangs = new Float64Array(graph.lastBreak + 1);
+const fillStartHangs = (
+  hangs: Float64Array,
+  prepared: Prepared,
+  graph: BreakGraph,
+  options: Options,
+) => {
   for (let index = 0; index < graph.lastBreak; index++) {
     const firstWord = graph.words[index];
     const isPiece = graph.offsets[index] > 0;
@@ -443,11 +472,14 @@ const getStartHangs = (prepared: Prepared, graph: BreakGraph, options: Options) 
         : prepared.startProtrusions?.[firstWord]) ?? 0) * options.protrusion,
     );
   }
-  return hangs;
 };
 
-const getEndHangs = (prepared: Prepared, graph: BreakGraph, options: Options) => {
-  const hangs = new Float64Array(graph.lastBreak + 1);
+const fillEndHangs = (
+  hangs: Float64Array,
+  prepared: Prepared,
+  graph: BreakGraph,
+  options: Options,
+) => {
   for (let index = 1; index <= graph.lastBreak; index++) {
     const lastWord = graph.lastWords[index];
     const isPiece = graph.offsets[index] > 0;
@@ -458,7 +490,6 @@ const getEndHangs = (prepared: Prepared, graph: BreakGraph, options: Options) =>
         : prepared.endProtrusions?.[lastWord]) ?? 0) * options.protrusion,
     );
   }
-  return hangs;
 };
 
 const getHyphenPenalty = (graph: BreakGraph, start: number, end: number) => {
@@ -490,15 +521,18 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const startSpaces = graph.startSpaces;
   const endSpaces = graph.endSpaces;
   const space = prepared.space;
-  const startHangs = getStartHangs(prepared, graph, options);
-  const endHangs = getEndHangs(prepared, graph, options);
+  const arrays = createArrays(lastBreak + 1, 4, 1, 0);
+  const startHangs = arrays.takeFloats();
+  const endHangs = arrays.takeFloats();
+  fillStartHangs(startHangs, prepared, graph, options);
+  fillEndHangs(endHangs, prepared, graph, options);
   const scratch = createLine();
   const maxOpening = getWidestHang(startHangs);
   const isMonotone =
     hasMonotoneWidths(prepared, options) && hasMonotoneFragments(prepared.hyphenation, options);
-  const reachable = new Int32Array(lastBreak + 1);
-  const cheapest = new Float64Array(lastBreak + 1);
-  const cheapestAfter = new Float64Array(lastBreak + 1);
+  const reachable = arrays.takeInts();
+  const cheapest = arrays.takeFloats();
+  const cheapestAfter = arrays.takeFloats();
   const fitCandidate = (
     start: number,
     end: number,
