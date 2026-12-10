@@ -30,6 +30,8 @@ export default defineConfig({
       index: "./src/index.ts",
       static: "./src/static.ts",
       english: "./src/english.ts",
+      spanish: "./src/spanish.ts",
+      galician: "./src/galician.ts",
     },
     format: "esm",
     hash: false,

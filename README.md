@@ -32,14 +32,14 @@ Render each line with `white-space: nowrap` in the font you measured. Set `font-
 
 ## API
 
-| Function                                       | Description                                                                        |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `prepare(text, measure)`                       | Measures each word once. Pass styled runs `{ text, style }` to mix fonts and sizes |
-| `breakLines(prepared, width, options)`         | Chooses the breaks. Pass one width, or one width per line                          |
-| `addHyphenation(prepared, hyphenate, measure)` | Lets words break inside. `fast-justify/english` has TeX's English patterns         |
-| `addOpticalMargins(prepared, measure)`         | Hangs quotes, punctuation and hyphens past the margins                             |
-| `addKerning(prepared, measure)`                | Measures each space with the letters around it                                     |
-| `compileStatic(prepared, min, max)`            | From `fast-justify/static`. Precomputes CSS for every width, with no script        |
+| Function                                       | Description                                                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `prepare(text, measure)`                       | Measures each word once. Pass styled runs `{ text, style }` to mix fonts and sizes                                         |
+| `breakLines(prepared, width, options)`         | Chooses the breaks. Pass one width, or one width per line                                                                  |
+| `addHyphenation(prepared, hyphenate, measure)` | Lets words break inside. TeX's patterns ship in `fast-justify/english`, `fast-justify/spanish` and `fast-justify/galician` |
+| `addOpticalMargins(prepared, measure)`         | Hangs quotes, punctuation and hyphens past the margins                                                                     |
+| `addKerning(prepared, measure)`                | Measures each space with the letters around it                                                                             |
+| `compileStatic(prepared, min, max)`            | From `fast-justify/static`. Precomputes CSS for every width, with no script                                                |
 
 | Option          | Default      | Description                                                      |
 | --------------- | ------------ | ---------------------------------------------------------------- |

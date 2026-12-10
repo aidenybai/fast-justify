@@ -46,6 +46,14 @@
     "./english": {
       "types": "./dist/english.d.ts",
       "default": "./dist/english.js"
+    },
+    "./spanish": {
+      "types": "./dist/spanish.d.ts",
+      "default": "./dist/spanish.js"
+    },
+    "./galician": {
+      "types": "./dist/galician.d.ts",
+      "default": "./dist/galician.js"
     }
   },
   "publishConfig": {
@@ -62,7 +70,7 @@
     "bench:browser": "vp test bench --project 'chromium (bench)'",
     "conformance": "vp test --project conformance",
     "conformance:catalog": "CONFORMANCE_FONTS=catalog vp test --project conformance",
-    "patterns": "bun scripts/english-patterns.ts",
+    "patterns": "bun scripts/patterns.ts",
     "corpora": "bun scripts/corpora.ts",
     "publint": "publint",
     "typecheck": "tsc --noEmit && tsc --noEmit -p conformance"
