@@ -1,5 +1,8 @@
 # fast-justify
 
+[![version](https://img.shields.io/npm/v/fast-justify?style=flat&colorA=000000&colorB=000000)](https://npmjs.com/package/fast-justify)
+[![downloads](https://img.shields.io/npm/dt/fast-justify.svg?style=flat&colorA=000000&colorB=000000)](https://npmjs.com/package/fast-justify)
+
 Fast paragraph justification for the web.
 
 Browsers set one line at a time, so `text-align: justify` leaves some gaps far wider than others. fast-justify chooses every break in a paragraph together, as TeX does, and returns the spacing for each line.
