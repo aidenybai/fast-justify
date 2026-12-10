@@ -521,9 +521,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       options,
       isEmergency,
     );
-    if (graph.offsets[start] + graph.offsets[end] > 0) {
-      line.demerits += getHyphenPenalty(graph, start, end);
-    }
+    if (offsets[start] + offsets[end] > 0) line.demerits += getHyphenPenalty(graph, start, end);
     return line;
   };
   return (widths: readonly number[]): Layout => {

@@ -136,6 +136,27 @@ export const fitLine = (
   const ratio = capacity > 0 ? Math.min(1, Math.abs(delta) / capacity) : 0;
   const sign = Math.sign(delta);
   const residual = delta - sign * ratio * capacity;
+  const unbounded = capacity > 0 ? delta / capacity : delta === 0 ? 0 : sign * Infinity;
+  line.width = width;
+  line.naturalWidth = natural;
+  line.wordSpacing = spaces > 0 ? (sign * ratio * spaceBudget) / spaces : 0;
+  line.letterSpacing = sign * ratio * options.letterSpacing;
+  line.endHang = endHang;
+  line.startHang = startHang;
+  line.residual = residual;
+  line.isRelaxed = false;
+  line.isLast = isLast;
+  line.fitness = unbounded < -0.5 ? 0 : unbounded <= 0.5 ? 1 : unbounded <= 1 ? 2 : 3;
+  finishLine(line, spaces, space, options);
+  const isOverfull = Math.abs(line.residual) > 0.01;
+  if (
+    options.mode === "balanced" &&
+    !isEmergency &&
+    (isBeyondStretch(delta, capacity) || isOverfull)
+  ) {
+    line.demerits = Infinity;
+    return line;
+  }
   const strain =
     isEmergency && delta > 0
       ? 100 *
@@ -156,28 +177,10 @@ export const fitLine = (
             ),
         )
       : 0;
-  const unbounded = capacity > 0 ? delta / capacity : delta === 0 ? 0 : sign * Infinity;
-  line.width = width;
-  line.naturalWidth = natural;
-  line.wordSpacing = spaces > 0 ? (sign * ratio * spaceBudget) / spaces : 0;
-  line.letterSpacing = sign * ratio * options.letterSpacing;
-  line.endHang = endHang;
-  line.startHang = startHang;
-  line.residual = residual;
-  line.isRelaxed = false;
-  line.isLast = isLast;
-  line.fitness = unbounded < -0.5 ? 0 : unbounded <= 0.5 ? 1 : unbounded <= 1 ? 2 : 3;
-  finishLine(line, spaces, space, options);
-  const isOverfull = Math.abs(line.residual) > 0.01;
-  const isRejected =
-    options.mode === "balanced" && !isEmergency && (isBeyondStretch(delta, capacity) || isOverfull);
-  line.demerits = isRejected
-    ? Infinity
-    : 1 +
-      strain * (delta < 0 ? COMPRESSION_PENALTY : 1) +
-      (isOverfull
-        ? getOverflowCost(line.residual, line.residual < 0 ? options.mode : "strict")
-        : 0) +
-      endingCost;
+  line.demerits =
+    1 +
+    strain * (delta < 0 ? COMPRESSION_PENALTY : 1) +
+    (isOverfull ? getOverflowCost(line.residual, line.residual < 0 ? options.mode : "strict") : 0) +
+    endingCost;
   return line;
 };
