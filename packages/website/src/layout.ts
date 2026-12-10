@@ -52,10 +52,10 @@ interface Setting {
 }
 
 const JUSTIFIED_LINES = 1;
-const NO_BREAK_SPACE = "\u00a0";
-
-const countNoBreakSpaces = (words: readonly string[]) =>
-  words.reduce((count, word) => count + word.split(NO_BREAK_SPACE).length - 1, 0);
+const countNoBreakSpaces = (prepared: Prepared, firstWord: number, lastWord: number) =>
+  prepared.noBreakSpaces === undefined
+    ? 0
+    : prepared.noBreakSpaces[lastWord] - prepared.noBreakSpaces[firstWord];
 
 const getSpaceDelta = (prepared: Prepared, firstWord: number, lastWord: number) =>
   prepared.spaceDeltas === undefined
@@ -83,7 +83,7 @@ const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean)
       prepared.widths[start] +
       gaps * prepared.space +
       getSpaceDelta(prepared, start, end - 1);
-    const spaces = gaps + countNoBreakSpaces(prepared.words.slice(start, end));
+    const spaces = gaps + countNoBreakSpaces(prepared, start, end);
     const isLast = end === prepared.words.length;
     lines.push({
       start,
@@ -110,7 +110,7 @@ const getSetting = (prepared: Prepared, lines: readonly SetLine[]): Setting => {
         prepared.widths[wordIndex + 1] -
         prepared.widths[wordIndex] +
         (prepared.characters[wordIndex + 1] - prepared.characters[wordIndex]) * line.letterSpacing +
-        countNoBreakSpaces([prepared.words[wordIndex]]) * line.wordSpacing;
+        countNoBreakSpaces(prepared, wordIndex, wordIndex + 1) * line.wordSpacing;
       lineIndexes[wordIndex] = lineIndex;
       x =
         ends[wordIndex] +

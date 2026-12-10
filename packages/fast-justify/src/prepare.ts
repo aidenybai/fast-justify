@@ -20,6 +20,8 @@ export interface Prepared<Style = unknown> {
   kerning?: Float64Array;
   /** Prefix sums of how much wider each space is than `space`, when runs style spaces differently. */
   spaceDeltas?: Float64Array;
+  /** Prefix sums of the U+00A0 spaces inside each word, which stretch with word spacing. */
+  noBreakSpaces?: Float64Array;
   /** Width of the first space, which stretch and shrink are relative to. */
   space: number;
   /** UTF-16 offset of each word in the joined source text. */
@@ -59,6 +61,7 @@ export interface OpticalMargins {
 
 const NO_BREAK_SPACE = /[\u00a0\u2007\u202f]/;
 const SOFT_HYPHEN = "\u00ad";
+const NBSP = "\u00a0";
 const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
 const OPENING_QUOTE = /^[“‘"'«‹»›„‚]/u;
 const LETTER_OR_NUMBER_BEFORE = /[\p{L}\p{N}]$/u;
@@ -83,6 +86,12 @@ const isExplicitHyphen = (word: string, index: number) => {
       ? isAsciiLetterOrNumber(after)
       : LETTER_OR_NUMBER_AFTER.test(word.slice(index + 1, index + 3)))
   );
+};
+
+const countNoBreakSpaces = (word: string) => {
+  let count = 0;
+  for (let index = word.indexOf(NBSP); index >= 0; index = word.indexOf(NBSP, index + 1)) count++;
+  return count;
 };
 
 const getBreakOffsets = (word: string) => {
@@ -223,6 +232,7 @@ export const prepare = <Style = undefined>(
   const space = measureGap(0);
   if (space <= 0) throw new InvalidInputError("Space width must be positive");
   let spaceDeltas: Float64Array | undefined;
+  let noBreakSpaces: Float64Array | undefined;
   let hyphenation: (WordFragments | undefined)[] | undefined;
   for (let wordIndex = 0; wordIndex < words.length; wordIndex++) {
     const word = words[wordIndex];
@@ -246,6 +256,11 @@ export const prepare = <Style = undefined>(
     if (spaceDeltas !== undefined || gap !== space) {
       spaceDeltas ??= new Float64Array(words.length);
       spaceDeltas[wordIndex] = spaceDeltas[wordIndex - 1] + gap - space;
+    }
+    const wordNoBreakSpaces = countNoBreakSpaces(word);
+    if (noBreakSpaces !== undefined || wordNoBreakSpaces > 0) {
+      noBreakSpaces ??= new Float64Array(words.length + 1);
+      noBreakSpaces[wordIndex + 1] = noBreakSpaces[wordIndex] + wordNoBreakSpaces;
     }
     const breakOffsets = getBreakOffsets(word);
     const letters = breakOffsets.length > 0 ? new Float64Array(word.length + 1) : undefined;
@@ -275,6 +290,7 @@ export const prepare = <Style = undefined>(
     endProtrusions: undefined,
     kerning: undefined,
     spaceDeltas,
+    noBreakSpaces,
     space,
     starts,
     runs,

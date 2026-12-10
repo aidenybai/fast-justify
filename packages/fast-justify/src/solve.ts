@@ -33,7 +33,6 @@ interface Search {
   candidates: number;
 }
 
-const NBSP = "\u00a0";
 const FITNESS_CLASSES = 4;
 const ADJACENT_PENALTY = 100;
 const HYPHEN_PENALTY = 50;
@@ -145,12 +144,6 @@ const traceLayout = (
   };
 };
 
-const countNoBreakSpaces = (word: string) => {
-  let count = 0;
-  for (let index = word.indexOf(NBSP); index >= 0; index = word.indexOf(NBSP, index + 1)) count++;
-  return count;
-};
-
 const hasMonotoneWidths = (prepared: Prepared, options: Options) => {
   if (!(prepared.space * (1 - options.shrink) >= options.letterSpacing)) return false;
   const kerning = prepared.kerning;
@@ -167,10 +160,14 @@ const hasMonotoneWidths = (prepared: Prepared, options: Options) => {
       return false;
     }
   }
+  const noBreakSpaces = prepared.noBreakSpaces;
   for (let wordIndex = 0; wordIndex < prepared.words.length; wordIndex++) {
     const width = prepared.widths[wordIndex + 1] - prepared.widths[wordIndex];
     const characters = prepared.characters[wordIndex + 1] - prepared.characters[wordIndex];
-    const shrinkableSpaces = countNoBreakSpaces(prepared.words[wordIndex]) * prepared.space;
+    const shrinkableSpaces =
+      noBreakSpaces === undefined
+        ? 0
+        : (noBreakSpaces[wordIndex + 1] - noBreakSpaces[wordIndex]) * prepared.space;
     if (!(width >= characters * options.letterSpacing + shrinkableSpaces * options.shrink)) {
       return false;
     }
@@ -283,8 +280,8 @@ interface BreakGraph {
   endNaturals: Float64Array;
   startCharacters: Float64Array;
   endCharacters: Float64Array;
-  startSpaces: Float64Array;
-  endSpaces: Float64Array;
+  startSpaces: Int32Array;
+  endSpaces: Int32Array;
 }
 
 const getCell = (fragments: WordFragments, startIndex: number, endIndex: number) =>
@@ -299,39 +296,39 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
     if (fragments !== undefined) lastBreak += fragments.offsets.length - 2;
   }
   const size = lastBreak + 1;
+  const noBreakSpaces = prepared.noBreakSpaces;
+  const words = new Int32Array(size);
+  const lastWords = new Int32Array(size);
   const graph: BreakGraph = {
     lastBreak,
-    words: new Int32Array(size),
+    words,
     parts: new Int32Array(size),
     offsets: new Int32Array(size),
     isExplicit: new Uint8Array(size),
-    lastWords: new Int32Array(size),
+    lastWords,
     startNaturals: new Float64Array(size),
     endNaturals: new Float64Array(size),
     startCharacters: new Float64Array(size),
     endCharacters: new Float64Array(size),
-    startSpaces: new Float64Array(size),
-    endSpaces: new Float64Array(size),
+    startSpaces: noBreakSpaces === undefined ? words : new Int32Array(size),
+    endSpaces: noBreakSpaces === undefined ? lastWords : new Int32Array(size),
   };
   const widths = prepared.widths;
   const characters = prepared.characters;
   const kerning = prepared.kerning;
   const spaceDeltas = prepared.spaceDeltas;
   let node = 0;
-  let noBreakSpaces = 0;
   let leadingMarks = 0;
   for (let wordIndex = 0; wordIndex < wordCount; wordIndex++) {
-    const word = prepared.words[wordIndex];
     const kern =
       (kerning === undefined ? 0 : kerning[wordIndex]) +
       (spaceDeltas === undefined ? 0 : spaceDeltas[wordIndex]);
-    const spacesBefore = wordIndex + noBreakSpaces;
-    if (word.includes(NBSP)) noBreakSpaces += countNoBreakSpaces(word);
-    if (hasLeadingMark(word)) leadingMarks++;
+    const spacesBefore = wordIndex + (noBreakSpaces === undefined ? 0 : noBreakSpaces[wordIndex]);
+    if (hasLeadingMark(prepared.words[wordIndex])) leadingMarks++;
     const charactersBefore = characters[wordIndex] + wordIndex - leadingMarks;
     graph.startNaturals[node] = widths[wordIndex] + kern;
     graph.startCharacters[node] = charactersBefore;
-    graph.startSpaces[node] = spacesBefore;
+    if (noBreakSpaces !== undefined) graph.startSpaces[node] = spacesBefore;
     node++;
     const fragments = hyphenation?.[wordIndex];
     const count = fragments === undefined ? 0 : fragments.offsets.length;
@@ -347,17 +344,21 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
       graph.startNaturals[node] = widths[wordIndex + 1] - fragments.widths[head] + kern;
       graph.startCharacters[node] =
         characters[wordIndex + 1] - fragments.characters[head] + wordIndex - leadingMarks;
-      graph.startSpaces[node] = spacesBefore;
       graph.endNaturals[node] = widths[wordIndex] + fragments.hyphenWidths[tail] + kern;
       graph.endCharacters[node] = charactersBefore + fragments.characters[tail] + 1 - isExplicit;
-      graph.endSpaces[node] = spacesBefore;
+      if (noBreakSpaces !== undefined) {
+        graph.startSpaces[node] = spacesBefore;
+        graph.endSpaces[node] = spacesBefore;
+      }
       node++;
     }
     graph.words[node] = wordIndex + 1;
     graph.lastWords[node] = wordIndex;
     graph.endNaturals[node] = widths[wordIndex + 1] + kern;
     graph.endCharacters[node] = characters[wordIndex + 1] + wordIndex - leadingMarks;
-    graph.endSpaces[node] = wordIndex + noBreakSpaces;
+    if (noBreakSpaces !== undefined) {
+      graph.endSpaces[node] = wordIndex + noBreakSpaces[wordIndex + 1];
+    }
   }
   return graph;
 };
