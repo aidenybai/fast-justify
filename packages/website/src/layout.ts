@@ -50,8 +50,6 @@ interface Setting {
   lineIndexes: Int32Array;
 }
 
-const MARK_HEIGHT = 0.9;
-const RAGGED_MARKS = 3;
 const JUSTIFIED_LINES = 1;
 
 const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean) => {
@@ -103,7 +101,7 @@ const getSetting = (prepared: Prepared, lines: readonly SetLine[]): Setting => {
 const getGapMark = (geometry: Geometry, setting: Setting, afterWord: number): Mark => ({
   afterWord,
   x: setting.ends[afterWord],
-  y: (setting.lineIndexes[afterWord] + MARK_HEIGHT) * geometry.lineHeight,
+  y: setting.lineIndexes[afterWord] * geometry.lineHeight,
   width: setting.starts[afterWord + 1] - setting.ends[afterWord],
 });
 
@@ -113,11 +111,11 @@ const getRaggedMarks = (geometry: Geometry, setting: Setting) =>
     .map((line, lineIndex) => ({
       afterWord: line.end - 1,
       x: setting.ends[line.end - 1],
-      y: (lineIndex + MARK_HEIGHT) * geometry.lineHeight,
+      y: lineIndex * geometry.lineHeight,
       width: geometry.width - setting.ends[line.end - 1],
     }))
-    .toSorted((left, right) => right.width - left.width)
-    .slice(0, RAGGED_MARKS);
+    .filter((mark) => mark.width >= 1)
+    .toSorted((left, right) => right.width - left.width);
 
 const getJustifiedMarks = (geometry: Geometry, setting: Setting) =>
   setting.lines

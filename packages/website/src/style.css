@@ -158,6 +158,7 @@ main {
 }
 
 .mark {
+  --rule-y: 0.9lh;
   position: absolute;
   left: 0;
   top: 0;
@@ -177,16 +178,30 @@ main {
   transform-origin: 0 0;
 }
 .mark-line {
-  top: 0;
+  top: var(--rule-y);
   height: 1px;
 }
+.mark-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: var(--rule-y);
+  background: currentColor;
+  opacity: 0.14;
+}
 .mark-tick {
-  top: -4px;
+  top: calc(var(--rule-y) - 4px);
   height: 5px;
 }
 .guide {
+  --rule-y: 0px;
   color: var(--guide);
   rotate: 90deg;
+}
+.guide .mark-line::before {
+  content: none;
 }
 .guide-end {
   left: 100%;
@@ -195,7 +210,7 @@ main {
 
 .note {
   position: absolute;
-  top: calc(var(--note-y) - 14px);
+  top: calc(var(--note-y) + 13px);
   inset-inline-start: calc(100% + 20px);
   font-family: var(--hand);
   font-size: 20px;
