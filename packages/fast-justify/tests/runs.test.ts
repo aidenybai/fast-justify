@@ -73,3 +73,15 @@ it("keeps a run's nonbreaking spaces inside one word and offsets hyphenated brea
   const splitEnd = starts[split.end - 1] + (split.endOffset ?? 0);
   expect(`${source.slice(splitStart, splitEnd)}-`).toBe(getLineText(prepared, split));
 });
+
+it("measures each gap in the style of the run that holds its space", () => {
+  const prepared = prepare(
+    [{ text: "aaa bbb " }, { text: "ccc ddd ", style: "code" }, { text: "eee fff ggg hhh" }],
+    measure,
+  );
+  expect(prepared.space).toBe(4);
+  expect(breakLines(prepared, 1000).lines[0].naturalWidth).toBe(204 + 4 + 4 + 10 + 10 + 4 + 4 + 4);
+  const lines = breakLines(prepared, 70, { letterSpacing: 0 }).lines;
+  expect(lines.map((line) => getLineText(prepared, line))).toContain("ccc ddd");
+  expect(lines.find((line) => getLineText(prepared, line) === "ccc ddd")?.naturalWidth).toBe(70);
+});

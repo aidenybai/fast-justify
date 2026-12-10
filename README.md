@@ -43,7 +43,7 @@ prepare(
 `prepare` measures each distinct word once. Reuse the result across widths and options.
 
 - Words break at ASCII whitespace. A word may span runs, so "`code`," is one word.
-- Each piece of a word is measured in its run's style. Gaps take the style of the paragraph's first space.
+- Each piece of a word is measured in its run's style, and each gap in the style of the run that holds its space. `prepared.spaceDeltas` holds how much wider each gap is than `prepared.space`, in prefix sums. Word spacing adds the same pixels to every gap, as CSS `word-spacing` does.
 - `prepared.starts[index]` is the UTF-16 offset of word `index` in the joined text.
 - A non-breaking space keeps its word whole. U+00A0 stretches with word spacing, as in browsers. U+2007 and U+202F don't.
 
@@ -139,7 +139,7 @@ const bands = compileStatic(prepared, 320, 960);
 3. Declare `getStaticSpacing(prepared)` once on the paragraph.
 4. Bind `--j-t` to `letter-spacing`, `--j-gap` to the width of a gap and `--j-left` to the first word's offset.
 
-A band with `lines: null` doesn't fit. Keep native wrapping there.
+Widen a gap in another style by its difference in `prepared.spaceDeltas`. A band with `lines: null` doesn't fit. Keep native wrapping there.
 
 ### Errors
 

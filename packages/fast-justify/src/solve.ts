@@ -154,11 +154,17 @@ const countNoBreakSpaces = (word: string) => {
 const hasMonotoneWidths = (prepared: Prepared, options: Options) => {
   if (!(prepared.space * (1 - options.shrink) >= options.letterSpacing)) return false;
   const kerning = prepared.kerning;
-  if (kerning !== undefined) {
-    for (let wordIndex = 1; wordIndex < kerning.length; wordIndex++) {
-      const gapKerning = kerning[wordIndex] - kerning[wordIndex - 1];
-      if (!(prepared.space * (1 - options.shrink) + gapKerning >= options.letterSpacing))
-        return false;
+  const spaceDeltas = prepared.spaceDeltas;
+  for (
+    let wordIndex = 1;
+    (kerning !== undefined || spaceDeltas !== undefined) && wordIndex < prepared.words.length;
+    wordIndex++
+  ) {
+    const adjustment =
+      (kerning === undefined ? 0 : kerning[wordIndex] - kerning[wordIndex - 1]) +
+      (spaceDeltas === undefined ? 0 : spaceDeltas[wordIndex] - spaceDeltas[wordIndex - 1]);
+    if (!(prepared.space * (1 - options.shrink) + adjustment >= options.letterSpacing)) {
+      return false;
     }
   }
   for (let wordIndex = 0; wordIndex < prepared.words.length; wordIndex++) {
@@ -310,12 +316,15 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
   const widths = prepared.widths;
   const characters = prepared.characters;
   const kerning = prepared.kerning;
+  const spaceDeltas = prepared.spaceDeltas;
   let node = 0;
   let noBreakSpaces = 0;
   let leadingMarks = 0;
   for (let wordIndex = 0; wordIndex < wordCount; wordIndex++) {
     const word = prepared.words[wordIndex];
-    const kern = kerning === undefined ? 0 : kerning[wordIndex];
+    const kern =
+      (kerning === undefined ? 0 : kerning[wordIndex]) +
+      (spaceDeltas === undefined ? 0 : spaceDeltas[wordIndex]);
     const spacesBefore = wordIndex + noBreakSpaces;
     if (word.includes(NBSP)) noBreakSpaces += countNoBreakSpaces(word);
     if (hasLeadingMark(word)) leadingMarks++;

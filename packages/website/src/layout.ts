@@ -57,6 +57,11 @@ const NO_BREAK_SPACE = "\u00a0";
 const countNoBreakSpaces = (words: readonly string[]) =>
   words.reduce((count, word) => count + word.split(NO_BREAK_SPACE).length - 1, 0);
 
+const getSpaceDelta = (prepared: Prepared, firstWord: number, lastWord: number) =>
+  prepared.spaceDeltas === undefined
+    ? 0
+    : prepared.spaceDeltas[lastWord] - prepared.spaceDeltas[firstWord];
+
 const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean) => {
   const lines: SetLine[] = [];
   let start = 0;
@@ -64,12 +69,20 @@ const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean)
     let end = start + 1;
     while (
       end < prepared.words.length &&
-      prepared.widths[end + 1] - prepared.widths[start] + (end - start) * prepared.space <= width
+      prepared.widths[end + 1] -
+        prepared.widths[start] +
+        (end - start) * prepared.space +
+        getSpaceDelta(prepared, start, end) <=
+        width
     ) {
       end++;
     }
     const gaps = end - start - 1;
-    const natural = prepared.widths[end] - prepared.widths[start] + gaps * prepared.space;
+    const natural =
+      prepared.widths[end] -
+      prepared.widths[start] +
+      gaps * prepared.space +
+      getSpaceDelta(prepared, start, end - 1);
     const spaces = gaps + countNoBreakSpaces(prepared.words.slice(start, end));
     const isLast = end === prepared.words.length;
     lines.push({
@@ -99,7 +112,12 @@ const getSetting = (prepared: Prepared, lines: readonly SetLine[]): Setting => {
         (prepared.characters[wordIndex + 1] - prepared.characters[wordIndex]) * line.letterSpacing +
         countNoBreakSpaces([prepared.words[wordIndex]]) * line.wordSpacing;
       lineIndexes[wordIndex] = lineIndex;
-      x = ends[wordIndex] + prepared.space + line.wordSpacing + line.letterSpacing;
+      x =
+        ends[wordIndex] +
+        prepared.space +
+        getSpaceDelta(prepared, wordIndex, wordIndex + 1) +
+        line.wordSpacing +
+        line.letterSpacing;
     }
   }
   return { lines, starts, ends, lineIndexes };

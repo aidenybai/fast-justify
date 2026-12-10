@@ -18,6 +18,9 @@ export interface Prepared {
   endProtrusions?: Float64Array;
   /** Prefix sums of the kerning across each space, from `addKerning`. */
   kerning?: Float64Array;
+  /** Prefix sums of how much wider each space is than `space`, when runs style spaces differently. */
+  spaceDeltas?: Float64Array;
+  /** Width of the first space, which stretch and shrink are relative to. */
   space: number;
   /** UTF-16 offset of each word in the joined source text. */
   starts?: readonly number[];
@@ -192,9 +195,15 @@ export const prepare = <Style = undefined>(
     return width;
   };
   const countLetters = createLetterCounter(words);
-  const spaceOffset = words.length > 1 ? starts[0] + words[0].length : 0;
-  const space = measurePiece(" ", runs[runEnds.findIndex((end) => end > spaceOffset)]?.style);
+  let gapRun = 0;
+  const measureGap = (wordIndex: number) => {
+    const offset = words.length > 1 ? starts[wordIndex] + words[wordIndex].length : 0;
+    while (gapRun < runs.length - 1 && runEnds[gapRun] <= offset) gapRun++;
+    return measurePiece(" ", runEnds[gapRun] > offset ? runs[gapRun].style : undefined);
+  };
+  const space = measureGap(0);
   if (space <= 0) throw new InvalidInputError("Space width must be positive");
+  let spaceDeltas: Float64Array | undefined;
   let hyphenation: (WordFragments | undefined)[] | undefined;
   for (let wordIndex = 0; wordIndex < words.length; wordIndex++) {
     const word = words[wordIndex];
@@ -210,6 +219,11 @@ export const prepare = <Style = undefined>(
       startHangs[wordIndex] = Math.min(width, measureSource(start, start + quote.length, false));
     }
     widths[wordIndex + 1] = widths[wordIndex] + width;
+    const gap = wordIndex > 0 ? measureGap(wordIndex - 1) : space;
+    if (spaceDeltas !== undefined || gap !== space) {
+      spaceDeltas ??= new Float64Array(words.length);
+      spaceDeltas[wordIndex] = spaceDeltas[wordIndex - 1] + gap - space;
+    }
     const breakOffsets = getBreakOffsets(word);
     const letters = breakOffsets.length > 0 ? new Float64Array(word.length + 1) : undefined;
     characters[wordIndex + 1] = characters[wordIndex] + countLetters(word, letters);
@@ -237,6 +251,7 @@ export const prepare = <Style = undefined>(
     startProtrusions: undefined,
     endProtrusions: undefined,
     kerning: undefined,
+    spaceDeltas,
     space,
     starts,
     hyphenation,
