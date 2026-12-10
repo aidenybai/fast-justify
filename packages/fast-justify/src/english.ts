@@ -1,4 +1,5 @@
 import { exceptions, patterns } from "./english-patterns";
+import { InvalidInputError } from "./errors";
 
 export interface EnglishOptions {
   /** Shortest run of letters to hyphenate. TeX uses 5. */
@@ -10,18 +11,22 @@ export interface EnglishOptions {
 }
 
 const WORD_CORE = /^([\p{Ps}\p{Pi}"']*)(\p{L}[\p{L}'’\-\u2010]*?)(\p{P}*)$/u;
-const LETTER_RUN = /[^'’\-\u2010]+/g;
-const ENDS_IN_HYPHEN = /\p{L}[-\u2010]$/u;
 const PLAIN_WORD = /^[A-Za-z][a-z]*$/;
 
-const getPatternValues = (pattern: string) => {
-  const values = [0];
-  for (const character of pattern) {
-    if (character >= "0" && character <= "9") values[values.length - 1] = Number(character);
-    else values.push(0);
-  }
-  return values;
-};
+const SYMBOLS = 27;
+const DOT = 46;
+
+interface PatternTrie {
+  children: Int16Array;
+  valueStarts: Int32Array;
+  values: Uint8Array;
+}
+
+const getSymbol = (code: number) => (code === DOT ? 0 : code - 96);
+
+const isHyphen = (code: number) => code === 0x2d || code === 0x2010;
+
+const isSeparator = (code: number) => isHyphen(code) || code === 0x27 || code === 0x2019;
 
 const getExceptionBreaks = (entry: string) => {
   const breaks: number[] = [];
@@ -33,11 +38,43 @@ const getExceptionBreaks = (entry: string) => {
   return breaks;
 };
 
-const PATTERNS = new Map(
-  patterns.split(" ").map((pattern) => [pattern.replace(/\d/g, ""), getPatternValues(pattern)]),
-);
+const createTrie = (source: string): PatternTrie => {
+  const entries = source.split(" ");
+  const prefixes = new Set<string>();
+  let valueCount = 0;
+  for (const entry of entries) {
+    const key = entry.replace(/\d/g, "");
+    for (let end = 1; end <= key.length; end++) prefixes.add(key.slice(0, end));
+    valueCount += key.length + 1;
+  }
+  const trie: PatternTrie = {
+    children: new Int16Array((prefixes.size + 1) * SYMBOLS),
+    valueStarts: new Int32Array(prefixes.size + 1).fill(-1),
+    values: new Uint8Array(valueCount),
+  };
+  let nodeCount = 1;
+  let valueStart = 0;
+  for (const entry of entries) {
+    let node = 0;
+    let valueIndex = valueStart;
+    for (let index = 0; index < entry.length; index++) {
+      const code = entry.charCodeAt(index);
+      if (code >= 48 && code <= 57) {
+        trie.values[valueIndex] = code - 48;
+        continue;
+      }
+      valueIndex++;
+      const slot = node * SYMBOLS + getSymbol(code);
+      if (trie.children[slot] === 0) trie.children[slot] = nodeCount++;
+      node = trie.children[slot];
+    }
+    trie.valueStarts[node] = valueStart;
+    valueStart = valueIndex + 1;
+  }
+  return trie;
+};
 
-const MAX_PATTERN_LENGTH = Math.max(...Array.from(PATTERNS.keys(), (key) => key.length));
+const TRIE = createTrie(patterns);
 
 const EXCEPTIONS = new Map(
   exceptions.split(" ").map((entry) => [entry.replace(/-/g, ""), getExceptionBreaks(entry)]),
@@ -46,15 +83,18 @@ const EXCEPTIONS = new Map(
 const getBreaks = (word: string) => {
   const exception = EXCEPTIONS.get(word);
   if (exception) return exception;
-  const dotted = `.${word}.`;
-  const values = new Uint8Array(dotted.length + 1);
-  for (let start = 0; start < dotted.length; start++) {
-    const lastEnd = Math.min(dotted.length, start + MAX_PATTERN_LENGTH);
-    for (let end = start + 1; end <= lastEnd; end++) {
-      const pattern = PATTERNS.get(dotted.slice(start, end));
-      if (pattern === undefined) continue;
-      for (let index = 0; index < pattern.length; index++) {
-        values[start + index] = Math.max(values[start + index], pattern[index]);
+  const length = word.length + 2;
+  const values = new Uint8Array(length + 1);
+  for (let start = 0; start < length; start++) {
+    let node = 0;
+    for (let end = start; end < length; end++) {
+      const code = end === 0 || end === length - 1 ? DOT : word.charCodeAt(end - 1);
+      node = TRIE.children[node * SYMBOLS + getSymbol(code)];
+      if (node === 0) break;
+      const valueStart = TRIE.valueStarts[node];
+      if (valueStart < 0) continue;
+      for (let index = 0; index <= end - start + 1; index++) {
+        values[start + index] = Math.max(values[start + index], TRIE.values[valueStart + index]);
       }
     }
   }
@@ -70,18 +110,39 @@ export const createHyphenator = (options: EnglishOptions = {}): ((word: string) 
   const minWordLength = options.minWordLength ?? 5;
   const minLeft = options.minLeft ?? 2;
   const minRight = options.minRight ?? 3;
+  if (![minWordLength, minLeft, minRight].every((value) => Number.isInteger(value) && value >= 1)) {
+    throw new InvalidInputError("Hyphenation limits must be positive integers");
+  }
   return (word) => {
     const core = WORD_CORE.exec(word);
     if (!core) return [word];
     const breaks: number[] = [];
-    for (const run of core[2].matchAll(LETTER_RUN)) {
-      const offset = core[1].length + run.index;
-      if (ENDS_IN_HYPHEN.test(word.slice(0, offset))) breaks.push(offset);
-      if (!PLAIN_WORD.test(run[0]) || run[0].length < minWordLength) continue;
-      for (const point of getBreaks(run[0].toLowerCase())) {
-        if (point >= minLeft && point <= run[0].length - minRight) breaks.push(offset + point);
+    const coreStart = core[1].length;
+    const coreEnd = coreStart + core[2].length;
+    let runStart = coreStart;
+    for (let index = coreStart; index <= coreEnd; index++) {
+      if (index < coreEnd && !isSeparator(word.charCodeAt(index))) continue;
+      if (
+        index > runStart &&
+        runStart > coreStart &&
+        isHyphen(word.charCodeAt(runStart - 1)) &&
+        !isSeparator(word.charCodeAt(runStart - 2))
+      ) {
+        breaks.push(runStart);
       }
+      if (index - runStart >= minWordLength) {
+        const run = word.slice(runStart, index);
+        if (PLAIN_WORD.test(run)) {
+          const points = getBreaks(run.toLowerCase());
+          for (let pointIndex = 0; pointIndex < points.length; pointIndex++) {
+            const point = points[pointIndex];
+            if (point >= minLeft && point <= run.length - minRight) breaks.push(runStart + point);
+          }
+        }
+      }
+      runStart = index + 1;
     }
+    if (breaks.length === 0) return [word];
     return [0, ...breaks].map((from, index) => word.slice(from, breaks[index] ?? word.length));
   };
 };
