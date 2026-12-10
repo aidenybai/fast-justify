@@ -5,7 +5,7 @@ import {
   defaultOptions,
   getLineText,
   prepare,
-  solve,
+  breakLines,
   type Measure,
   type Options,
   type Prepared,
@@ -38,16 +38,16 @@ const getExhaustiveCost = (
       const target =
         width +
         Math.max(
-          measure(suffix) * options.hanging,
+          measure(suffix) * options.hangPunctuation,
           (prepared.endProtrusions?.[end - 1] ?? 0) * options.protrusion,
         ) +
         (prepared.startProtrusions
           ? prepared.startProtrusions[start] * options.protrusion
-          : measure(quote) * options.opening);
+          : measure(quote) * options.hangQuotes);
       const delta = end === prepared.words.length && natural <= target ? 0 : target - natural;
       const capacity =
         (end - start - 1) * prepared.space * (delta < 0 ? options.shrink : options.stretch) +
-        Array.from(text).length * options.tracking;
+        Array.from(text).length * options.letterSpacing;
       const ratio = capacity ? Math.min(1, Math.abs(delta) / capacity) : 0;
       const signed = capacity ? delta / capacity : delta === 0 ? 0 : Math.sign(delta) * Infinity;
       const fitness = signed < -0.5 ? 0 : signed <= 0.5 ? 1 : signed <= 1 ? 2 : 3;
@@ -72,21 +72,17 @@ const getExhaustiveCost = (
         }
       }
       if (isEmergency && delta > 0) {
-        const extra = Math.min(
-          width * options.emergencyStretch,
-          (end - start - 1) * prepared.space,
-        );
+        const extra = Math.min(width * 0.15, (end - start - 1) * prepared.space);
         cost = 1 + 100 * (delta / Math.max(prepared.space, capacity + extra)) ** 3;
       }
       if (
         options.mode === "balanced" &&
-        options.emergencyStretch > 0 &&
         !isEmergency &&
         (delta > capacity * Math.cbrt(2) + 0.01 || Math.abs(residual) > 0.01)
       ) {
         continue;
       }
-      if (delta < 0) cost = 1 + (cost - 1) * options.compressionPenalty;
+      if (delta < 0) cost = 1 + (cost - 1) * 2;
       if (Math.abs(residual) > 0.01) {
         cost +=
           options.mode === "balanced" && residual < 0
@@ -94,17 +90,13 @@ const getExhaustiveCost = (
             : 10000 + 100 * residual ** 2;
       }
       if (end === prepared.words.length && start > 0) {
-        const deficit = Math.max(0, width * options.lastLine - natural);
+        const deficit = Math.max(0, width * options.lastLineFill - natural);
         const flex =
           (end - start - 1) * prepared.space * options.stretch +
-          Array.from(text).length * options.tracking;
-        cost +=
-          options.ending === "soft"
-            ? options.widowPenalty * (deficit / width) ** 2
-            : (options.widowPenalty / 300) *
-              Math.min(10000, 100 * (deficit / Math.max(prepared.space, flex)) ** 3);
+          Array.from(text).length * options.letterSpacing;
+        cost += Math.min(10000, 100 * (deficit / Math.max(prepared.space, flex)) ** 3);
       }
-      if (start && Math.abs(fitness - previousFitness) > 1) cost += options.adjacentPenalty;
+      if (start && Math.abs(fitness - previousFitness) > 1) cost += 100;
       visit(end, total + cost, fitness, lineIndex + 1);
     }
   };
@@ -137,50 +129,46 @@ describe("fast-justify's layout contract", () => {
       const options: Options = {
         ...defaultOptions,
         mode: "strict",
-        ending: caseIndex % 2 ? "soft" : "fit",
-        emergencyStretch: caseIndex % 3 ? random() * 0.2 : 0,
-        opening: random(),
+        hangQuotes: random(),
         stretch: random() * 2,
         shrink: random(),
-        tracking: caseIndex % 10 === 0 ? 10 : random(),
-        compressionPenalty: random() * 4,
-        hanging: random(),
-        lastLine: random(),
-        widowPenalty: random() * 3000,
+        letterSpacing: caseIndex % 10 === 0 ? 10 : random(),
+        hangPunctuation: random(),
+        lastLineFill: random(),
       };
-      const result = solve(prepared, width, options);
-      expect(result.cost, `case ${caseIndex}`).toBeCloseTo(
+      const result = breakLines(prepared, width, options);
+      expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
         getExhaustiveCost(prepared, width, options),
         5,
       );
       expect(result.lines.map((line) => getLineText(prepared, line)).join(" ")).toBe(text);
       for (const line of result.lines) {
-        expect(Math.abs(line.tracking)).toBeLessThanOrEqual(options.tracking + 1e-9);
+        expect(Math.abs(line.letterSpacing)).toBeLessThanOrEqual(options.letterSpacing + 1e-9);
         expect(line.wordSpacing).toBeLessThanOrEqual(prepared.space * options.stretch + 1e-9);
         expect(line.wordSpacing).toBeGreaterThanOrEqual(-prepared.space * options.shrink - 1e-9);
         const rendered =
-          line.natural +
+          line.naturalWidth +
           line.wordSpacing * (line.end - line.start - 1) +
-          line.tracking * Array.from(getLineText(prepared, line)).length;
-        if (!line.isLast || line.natural > width + line.hanging + line.opening) {
-          expect(rendered + line.residual).toBeCloseTo(width + line.hanging + line.opening, 6);
+          line.letterSpacing * Array.from(getLineText(prepared, line)).length;
+        if (!line.isLast || line.naturalWidth > width + line.endHang + line.startHang) {
+          expect(rendered + line.residual).toBeCloseTo(width + line.endHang + line.startHang, 6);
         }
       }
-      const balanced = solve(prepared, width, { ...options, mode: "balanced" });
-      expect(balanced.cost, `balanced case ${caseIndex}`).toBeCloseTo(
+      const balanced = breakLines(prepared, width, { ...options, mode: "balanced" });
+      expect(balanced.demerits, `balanced case ${caseIndex}`).toBeCloseTo(
         getExhaustiveCost(prepared, width, { ...options, mode: "balanced" }),
         5,
       );
       expect(balanced.lines.map((line) => getLineText(prepared, line)).join(" ")).toBe(text);
       for (const line of balanced.lines) {
-        expect(Math.abs(line.tracking)).toBeLessThanOrEqual(options.tracking + 1e-9);
+        expect(Math.abs(line.letterSpacing)).toBeLessThanOrEqual(options.letterSpacing + 1e-9);
         expect(line.wordSpacing).toBeGreaterThanOrEqual(-prepared.space * options.shrink - 1e-9);
         const rendered =
-          line.natural +
+          line.naturalWidth +
           line.wordSpacing * (line.end - line.start - 1) +
-          line.tracking * Array.from(getLineText(prepared, line)).length;
-        if (!line.isLast || line.natural > width + line.hanging + line.opening) {
-          expect(rendered + line.residual).toBeCloseTo(width + line.hanging + line.opening, 6);
+          line.letterSpacing * Array.from(getLineText(prepared, line)).length;
+        if (!line.isLast || line.naturalWidth > width + line.endHang + line.startHang) {
+          expect(rendered + line.residual).toBeCloseTo(width + line.endHang + line.startHang, 6);
         }
         if (!line.isLast && line.end - line.start > 1) {
           expect(line.residual).toBeLessThanOrEqual(1e-9);
@@ -207,18 +195,15 @@ describe("fast-justify's layout contract", () => {
       const options: Options = {
         ...defaultOptions,
         mode: caseIndex % 2 ? "strict" : "balanced",
-        emergencyStretch: caseIndex % 3 ? random() * 0.2 : 0,
         stretch: random() * 2,
         shrink: random(),
-        tracking: random(),
-        opening: random(),
-        hanging: random(),
-        lastLine: random(),
-        widowPenalty: random() * 2000,
-        adjacentPenalty: caseIndex % 4 ? 100 : 0,
+        letterSpacing: random(),
+        hangQuotes: random(),
+        hangPunctuation: random(),
+        lastLineFill: random(),
       };
-      const result = solve(prepared, widths, options);
-      expect(result.cost, `case ${caseIndex}`).toBeCloseTo(
+      const result = breakLines(prepared, widths, options);
+      expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
         getExhaustiveCost(prepared, widths, options),
         5,
       );
@@ -234,16 +219,16 @@ describe("fast-justify's layout contract", () => {
       "one two three four five six seven eight nine ten eleven twelve",
       measure,
     );
-    const indented = solve(prepared, [200 - 40, 200], { tracking: 0 });
+    const indented = breakLines(prepared, [200 - 40, 200], { letterSpacing: 0 });
     expect(indented.lines[0].width).toBe(160);
     expect(indented.lines.slice(1).every((line) => line.width === 200)).toBe(true);
-    expect(indented.lines[0].natural).toBeLessThanOrEqual(160 + indented.lines[0].hanging);
-    const dropCap = solve(prepared, [120, 120, 200], { tracking: 0 });
+    expect(indented.lines[0].naturalWidth).toBeLessThanOrEqual(160 + indented.lines[0].endHang);
+    const dropCap = breakLines(prepared, [120, 120, 200], { letterSpacing: 0 });
     expect(dropCap.lines.map((line) => line.width)).toEqual(
       [120, 120, 200, 200].slice(0, dropCap.lines.length),
     );
-    expect(() => solve(prepared, [])).toThrow(RangeError);
-    expect(() => solve(prepared, [100, 0])).toThrow(RangeError);
+    expect(() => breakLines(prepared, [])).toThrow(RangeError);
+    expect(() => breakLines(prepared, [100, 0])).toThrow(RangeError);
   });
 
   it("breaks after a source hyphen without adding a glyph, and merges dictionary breaks", () => {
@@ -252,7 +237,7 @@ describe("fast-justify's layout contract", () => {
     expect(prepared.hyphenation?.[1]?.isExplicit).toEqual([false, true, false]);
     expect(prepared.hyphenation?.[2]?.offsets).toEqual([0, 6, 9, 13, 16]);
     expect(prepared.hyphenation?.[0]).toBeUndefined();
-    const narrow = solve(prepared, 60, { tracking: 0 });
+    const narrow = breakLines(prepared, 60, { letterSpacing: 0 });
     const texts = narrow.lines.map((line) => getLineText(prepared, line));
     expect(texts).toContain("a well-");
     expect(narrow.lines.every((line) => !line.isHyphenated)).toBe(true);
@@ -269,9 +254,6 @@ describe("fast-justify's layout contract", () => {
         .filter((line) => line.endOffset)
         .every((line) => getLineText(prepared, line).endsWith("-")),
     ).toBe(true);
-    const cheap = solve(prepared, 60, { tracking: 0, explicitHyphenPenalty: 0 }).cost;
-    const dear = solve(prepared, 60, { tracking: 0, explicitHyphenPenalty: 500 }).cost;
-    expect(dear).toBeGreaterThan(cheap);
     expect(prepare("-5 to 5- and -- or a-", measure).hyphenation).toBeUndefined();
     const merged = addHyphenation(
       prepared,
@@ -286,31 +268,31 @@ describe("fast-justify's layout contract", () => {
       () => ["abc-def", "ghijkl"],
       measure,
     );
-    const tiny = solve(long, 60, { tracking: 0 });
+    const tiny = breakLines(long, 60, { letterSpacing: 0 });
     expect(tiny.lines.map((line) => getLineText(long, line))).toEqual(["abc-", "def-", "ghijkl"]);
     expect(tiny.lines.map((line) => line.isHyphenated)).toEqual([false, true, false]);
-    expect(tiny.lines.map((line) => line.natural)).toEqual([32, 32, 48]);
+    expect(tiny.lines.map((line) => line.naturalWidth)).toEqual([32, 32, 48]);
   });
 
   it("finishes loose lines and modest overflow without stretching ragged endings", () => {
     const prepared = prepare("aaa bbb ccccccc", measure);
-    const strict = solve(prepared, 70, { mode: "strict", tracking: 0 });
-    const balanced = solve(prepared, 70, { tracking: 0 });
+    const strict = breakLines(prepared, 70, { mode: "strict", letterSpacing: 0 });
+    const balanced = breakLines(prepared, 70, { letterSpacing: 0 });
     expect(strict.lines[0].residual).toBeGreaterThan(0);
     expect(balanced.lines[0].residual).toBe(0);
     expect(balanced.lines[0].isRelaxed).toBe(true);
     expect(balanced.lines.at(-1)?.wordSpacing).toBe(0);
     const tight = prepare("aaa bbb", measure);
-    expect(solve(tight, 50, { mode: "strict", tracking: 0 }).lines[0].residual).toBe(-1);
-    const finished = solve(tight, 50, { tracking: 0, shrink: 0.5 }).lines[0];
+    expect(breakLines(tight, 50, { mode: "strict", letterSpacing: 0 }).lines[0].residual).toBe(-1);
+    const finished = breakLines(tight, 50, { letterSpacing: 0, shrink: 0.5 }).lines[0];
     expect(finished.wordSpacing).toBe(-2);
     expect(finished.residual).toBe(0);
-    expect(finished.tracking).toBeCloseTo(0);
+    expect(finished.letterSpacing).toBeCloseTo(0);
   });
 
   it("reports unavoidable overflow without breaking or losing a word", () => {
     const prepared = prepare("tiny extraordinarilylongword tiny", measure);
-    const result = solve(prepared, 40, { tracking: 0 });
+    const result = breakLines(prepared, 40, { letterSpacing: 0 });
     expect(result.lines.some((line) => line.residual < 0)).toBe(true);
     expect(result.lines.map((line) => getLineText(prepared, line)).join(" ")).toBe(
       prepared.words.join(" "),
@@ -319,12 +301,12 @@ describe("fast-justify's layout contract", () => {
 
   it("hangs a measured period without expanding its letters or counting optical credit as overflow", () => {
     const prepared = prepare("word.", measure);
-    const off = solve(prepared, 32, { tracking: 0, hanging: 0 }).lines[0];
-    const half = solve(prepared, 32, { tracking: 0, hanging: 0.5 }).lines[0];
-    const full = solve(prepared, 32, { tracking: 0, hanging: 1 }).lines[0];
+    const off = breakLines(prepared, 32, { letterSpacing: 0, hangPunctuation: 0 }).lines[0];
+    const half = breakLines(prepared, 32, { letterSpacing: 0, hangPunctuation: 0.5 }).lines[0];
+    const full = breakLines(prepared, 32, { letterSpacing: 0, hangPunctuation: 1 }).lines[0];
     expect([off.residual, half.residual, full.residual]).toEqual([-8, -4, 0]);
-    expect(full.hanging).toBe(8);
-    expect(full.natural).toBe(40);
+    expect(full.endHang).toBe(8);
+    expect(full.naturalWidth).toBe(40);
     expect(full.wordSpacing).toBe(0);
     expect(getLineText(prepared, full)).toBe("word.");
   });
@@ -332,9 +314,9 @@ describe("fast-justify's layout contract", () => {
   it("only credits trailing punctuation, including a closing quote, and leaves ragged endings natural", () => {
     const prepared = prepare("“one” can’t v1.2 done.”", measure);
     expect([...prepared.endHangs]).toEqual([8, 0, 0, 16]);
-    const line = solve(prepared, 1000).lines[0];
+    const line = breakLines(prepared, 1000).lines[0];
     expect(line.wordSpacing).toBe(0);
-    expect(line.tracking).toBe(0);
+    expect(line.letterSpacing).toBe(0);
     expect(line.residual).toBe(0);
   });
 
@@ -342,7 +324,7 @@ describe("fast-justify's layout contract", () => {
     const prepared = prepare("  walk\t10\u00a0km\n today  ", measure);
     expect(prepared.words).toEqual(["walk", "10\u00a0km", "today"]);
     expect(
-      solve(prepared, 20)
+      breakLines(prepared, 20)
         .lines.map((line) => getLineText(prepared, line))
         .join(" "),
     ).toBe("walk 10\u00a0km today");
@@ -355,9 +337,9 @@ describe("fast-justify's layout contract", () => {
       return measure(text);
     });
     expect(calls).toBe(3);
-    solve(prepared, 40);
-    solve(prepared, 100);
-    solve(prepared, 80, { stretch: 1 });
+    breakLines(prepared, 40);
+    breakLines(prepared, 100);
+    breakLines(prepared, 80, { stretch: 1 });
     expect(calls).toBe(3);
   });
 
@@ -381,16 +363,14 @@ describe("fast-justify's layout contract", () => {
       const options: Options = {
         ...defaultOptions,
         mode: caseIndex % 2 ? "strict" : "balanced",
-        emergencyStretch: caseIndex % 4 ? random() * 0.2 : 0,
         stretch: random() * 2,
         shrink: random(),
-        tracking: random(),
-        lastLine: random(),
-        adjacentPenalty: caseIndex % 5 ? 100 : 0,
+        letterSpacing: random(),
+        lastLineFill: random(),
       };
-      const result = solve(prepared, widths, { ...options, lines: count });
+      const result = breakLines(prepared, widths, { ...options, lineCount: count });
       expect(result.lines.length, `case ${caseIndex}`).toBe(count);
-      expect(result.cost, `case ${caseIndex}`).toBeCloseTo(
+      expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
         getExhaustiveCost(prepared, widths, options, false, count),
         5,
       );
@@ -403,8 +383,8 @@ describe("fast-justify's layout contract", () => {
       "Justice picks every break in a paragraph together, so a justified paragraph can need fewer lines than the same text set ragged, which moves everything below it on the page.";
     const prepared = prepare(text, measure);
     const width = 320;
-    const free = solve(prepared, width, { tracking: 0 });
-    const ragged = solve(prepared, width, { tracking: 0, lines: "ragged" });
+    const free = breakLines(prepared, width, { letterSpacing: 0 });
+    const ragged = breakLines(prepared, width, { letterSpacing: 0, lineCount: "ragged" });
     let count = 0;
     for (let start = 0; start < prepared.words.length; count++) {
       let end = start + 1;
@@ -418,34 +398,39 @@ describe("fast-justify's layout contract", () => {
     }
     expect(free.lines.length).toBe(count - 1);
     expect(ragged.lines.length).toBe(count);
-    expect(solve(prepared, width, { tracking: 0, lines: count }).lines).toEqual(ragged.lines);
+    expect(breakLines(prepared, width, { letterSpacing: 0, lineCount: count }).lines).toEqual(
+      ragged.lines,
+    );
     for (const line of ragged.lines.slice(0, -1)) {
       expect(line.width).toBe(width);
       expect(line.residual).toBe(0);
-      expect(line.natural + line.wordSpacing * (line.end - line.start - 1)).toBeCloseTo(
-        width + line.hanging + line.opening,
+      expect(line.naturalWidth + line.wordSpacing * (line.end - line.start - 1)).toBeCloseTo(
+        width + line.endHang + line.startHang,
         8,
       );
     }
-    expect(solve(prepared, width, { lines: 1000 })).toEqual(solve(prepared, width));
+    expect(breakLines(prepared, width, { lineCount: 1000 })).toEqual(breakLines(prepared, width));
     for (const lines of [0, -1, 1.5, NaN, "loose"]) {
       // @ts-expect-error -- an invalid line count
-      expect(() => solve(prepared, width, { lines })).toThrow(RangeError);
+      expect(() => breakLines(prepared, width, { lineCount: lines })).toThrow(RangeError);
     }
   });
 
   it("handles empty paragraphs and rejects invalid dimensions or policies", () => {
     const prepared = prepare(" \n\t", measure);
-    expect(solve(prepared, 100)).toEqual({ lines: [], cost: 0, candidates: 0 });
+    expect(breakLines(prepared, 100)).toEqual({ lines: [], demerits: 0, candidates: 0 });
     for (const width of [0, -1, Infinity, NaN]) {
-      expect(() => solve(prepared, width)).toThrow(RangeError);
+      expect(() => breakLines(prepared, width)).toThrow(RangeError);
     }
-    expect(() => solve(prepared, 100, { shrink: 2 })).toThrow(RangeError);
-    expect(() => solve(prepared, 100, { tracking: -1 })).toThrow(RangeError);
-    expect(() => solve(prepared, 100, { hanging: 1.1 })).toThrow(RangeError);
+    expect(() => breakLines(prepared, 100, { shrink: 2 })).toThrow(RangeError);
+    expect(() => breakLines(prepared, 100, { letterSpacing: -1 })).toThrow(RangeError);
+    expect(() => breakLines(prepared, 100, { hangPunctuation: 1.1 })).toThrow(RangeError);
     expect(() => prepare("word", () => NaN)).toThrow(RangeError);
-    expect(() => solve(prepared, 100, { ...defaultOptions, widowPenalty: NaN })).toThrow(
+    expect(() => breakLines(prepared, 100, { ...defaultOptions, lastLineFill: NaN })).toThrow(
       RangeError,
     );
+    const misspelled: Partial<Options> = {};
+    Reflect.set(misspelled, "strech", 2);
+    expect(() => breakLines(prepared, 100, misspelled)).toThrow("Unknown option: strech");
   });
 });

@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { createHyphenator, hyphenate } from "../src/english";
-import { addHyphenation, getLineText, prepare, solve } from "../src/index";
+import { addHyphenation, getLineText, prepare, breakLines } from "../src/index";
 import { measure } from "./fixtures/measure";
 
 it("hyphenates American English with TeX's patterns and exception list", () => {
@@ -44,7 +44,7 @@ it("keeps punctuation on the edge fragments and leaves code, numbers and short w
 it("plugs into addHyphenation, so a narrow column can break inside words", () => {
   const text = "Instrumentation and observability configuration";
   const prepared = addHyphenation(prepare(text, measure), hyphenate, measure);
-  const lines = solve(prepared, 100, { tracking: 0 }).lines;
+  const lines = breakLines(prepared, 100, { letterSpacing: 0 }).lines;
   expect(lines.some((line) => line.isHyphenated)).toBe(true);
   expect(
     lines

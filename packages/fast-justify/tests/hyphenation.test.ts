@@ -5,7 +5,7 @@ import {
   defaultOptions,
   getLineText,
   prepare,
-  solve,
+  breakLines,
   type OpticalMargins,
   type Options,
 } from "../src/index";
@@ -65,17 +65,18 @@ const getExhaustiveCost = (
       const hanging = Math.max(
         last.hasHyphen
           ? 0
-          : measure(TRAILING_PUNCTUATION.exec(visible)?.[0] ?? "") * options.hanging,
+          : measure(TRAILING_PUNCTUATION.exec(visible)?.[0] ?? "") * options.hangPunctuation,
         (measureOptical?.(visible.split(" ").at(-1) ?? "", lastIndex).end ?? 0) *
           options.protrusion,
       );
       const opening = measureOptical
         ? measureOptical(visible.split(" ")[0], firstIndex).start * options.protrusion
-        : measure(OPENING_QUOTE.exec(visible)?.[0] ?? "") * options.opening;
+        : measure(OPENING_QUOTE.exec(visible)?.[0] ?? "") * options.hangQuotes;
       const target = width + hanging + opening;
       const delta = isLast && natural <= target ? 0 : target - natural;
       const capacity =
-        gaps * 4 * (delta < 0 ? options.shrink : options.stretch) + characters * options.tracking;
+        gaps * 4 * (delta < 0 ? options.shrink : options.stretch) +
+        characters * options.letterSpacing;
       const ratio = capacity ? Math.min(1, Math.abs(delta) / capacity) : 0;
       const signed = capacity ? delta / capacity : delta === 0 ? 0 : Math.sign(delta) * Infinity;
       const fitness = signed < -0.5 ? 0 : signed <= 0.5 ? 1 : signed <= 1 ? 2 : 3;
@@ -90,18 +91,17 @@ const getExhaustiveCost = (
         }
       }
       if (isEmergency && delta > 0) {
-        const extra = Math.min(width * options.emergencyStretch, gaps * measure(" "));
+        const extra = Math.min(width * 0.15, gaps * measure(" "));
         strain = 100 * (delta / Math.max(measure(" "), capacity + extra)) ** 3;
       }
       if (
         options.mode === "balanced" &&
-        options.emergencyStretch > 0 &&
         !isEmergency &&
         (delta > capacity * Math.cbrt(2) + 0.01 || Math.abs(residual) > 0.01)
       ) {
         continue;
       }
-      let cost = 1 + strain * (delta < 0 ? options.compressionPenalty : 1);
+      let cost = 1 + strain * (delta < 0 ? 2 : 1);
       if (Math.abs(residual) > 0.01) {
         cost +=
           options.mode === "balanced" && residual < 0
@@ -109,25 +109,21 @@ const getExhaustiveCost = (
             : 1e4 + 100 * residual ** 2;
       }
       if (isLast && start > 0) {
-        const missing = Math.max(0, width * options.lastLine - natural);
-        cost +=
-          options.ending === "soft"
-            ? options.widowPenalty * (missing / width) ** 2
-            : (options.widowPenalty / 300) *
-              Math.min(
-                10000,
-                100 *
-                  (missing /
-                    Math.max(4, gaps * 4 * options.stretch + characters * options.tracking)) **
-                    3,
-              );
+        const missing = Math.max(0, width * options.lastLineFill - natural);
+        cost += Math.min(
+          10000,
+          100 *
+            (missing /
+              Math.max(4, gaps * 4 * options.stretch + characters * options.letterSpacing)) **
+              3,
+        );
       }
       cost += last.hasHyphen
-        ? options.hyphenPenalty + (first.hasHyphen ? options.consecutiveHyphenPenalty : 0)
+        ? 50 + (first.hasHyphen ? 200 : 0)
         : isLast && first.hasHyphen
-          ? options.finalHyphenPenalty
+          ? 200
           : 0;
-      if (start && Math.abs(fitness - previousFitness) > 1) cost += options.adjacentPenalty;
+      if (start && Math.abs(fitness - previousFitness) > 1) cost += 100;
       visit(end, total + cost, fitness, lines + 1);
     }
   };
@@ -148,12 +144,8 @@ describe("optional hyphenation", () => {
       const options: Options = {
         ...defaultOptions,
         mode: caseIndex % 2 ? "strict" : "balanced",
-        ending: caseIndex % 3 ? "fit" : "soft",
-        tracking: random(),
+        letterSpacing: random(),
         shrink: random(),
-        hyphenPenalty: random() * 100,
-        consecutiveHyphenPenalty: random() * 300,
-        finalHyphenPenalty: random() * 300,
       };
       const hyphenated = addHyphenation(prepare(text, measure), split, measure);
       const measureOptical: MeasureOptical | undefined =
@@ -164,8 +156,8 @@ describe("optional hyphenation", () => {
               end: piece.endsWith("-") ? 2.5 : 0.4 * index,
             });
       const prepared = measureOptical ? addOpticalMargins(hyphenated, measureOptical) : hyphenated;
-      const result = solve(prepared, width, options);
-      expect(result.cost, `case ${caseIndex}`).toBeCloseTo(
+      const result = breakLines(prepared, width, options);
+      expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
         getExhaustiveCost(text, width, options, false, measureOptical),
         5,
       );
@@ -174,16 +166,16 @@ describe("optional hyphenation", () => {
         const visible = getLineText(prepared, line);
         if (lineIndex && !result.lines[lineIndex - 1].isHyphenated) source += " ";
         source += line.isHyphenated ? visible.slice(0, -1) : visible;
-        expect(line.natural).toBeCloseTo(measure(visible), 8);
-        expect(Math.abs(line.tracking)).toBeLessThanOrEqual(options.tracking + 1e-9);
+        expect(line.naturalWidth).toBeCloseTo(measure(visible), 8);
+        expect(Math.abs(line.letterSpacing)).toBeLessThanOrEqual(options.letterSpacing + 1e-9);
         expect(line.wordSpacing).toBeGreaterThanOrEqual(-4 * options.shrink - 1e-9);
-        if (!line.isLast || line.natural > width + line.hanging + line.opening) {
+        if (!line.isLast || line.naturalWidth > width + line.endHang + line.startHang) {
           expect(
-            line.natural +
+            line.naturalWidth +
               line.wordSpacing * (line.end - line.start - 1) +
-              line.tracking * [...visible].length +
+              line.letterSpacing * [...visible].length +
               line.residual,
-          ).toBeCloseTo(width + line.hanging + line.opening, 7);
+          ).toBeCloseTo(width + line.endHang + line.startHang, 7);
         }
       }
       expect(source).toBe(text);
@@ -208,12 +200,12 @@ describe("optional hyphenation", () => {
       const options: Options = {
         ...defaultOptions,
         mode: caseIndex % 2 ? "strict" : "balanced",
-        tracking: random(),
+        letterSpacing: random(),
         shrink: random(),
       };
-      const result = solve(prepared, width, { ...options, lines: count });
+      const result = breakLines(prepared, width, { ...options, lineCount: count });
       expect(result.lines.length, `case ${caseIndex}`).toBe(count);
-      expect(result.cost, `case ${caseIndex}`).toBeCloseTo(
+      expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
         getExhaustiveCost(text, width, options, false, undefined, count),
         5,
       );
@@ -222,7 +214,7 @@ describe("optional hyphenation", () => {
 
   it("can split one word on successive lines and retains exact source offsets", () => {
     const prepared = addHyphenation(prepare("abcdefghijklmnopqr", measure), split, measure);
-    const result = solve(prepared, 56, { tracking: 0 });
+    const result = breakLines(prepared, 56, { letterSpacing: 0 });
     expect(result.lines.map((line) => getLineText(prepared, line))).toEqual([
       "abcdef-",
       "ghijkl-",
@@ -234,34 +226,24 @@ describe("optional hyphenation", () => {
       [12, 18],
     ]);
     expect(result.lines.every((line) => line.residual === 0)).toBe(true);
-    const unpenalized = solve(prepared, 56, {
-      tracking: 0,
-      hyphenPenalty: 0,
-      consecutiveHyphenPenalty: 0,
-      finalHyphenPenalty: 0,
-    });
-    expect(result.cost - unpenalized.cost).toBe(
-      2 * defaultOptions.hyphenPenalty +
-        defaultOptions.consecutiveHyphenPenalty +
-        defaultOptions.finalHyphenPenalty,
-    );
+    expect(result.lines.map((line) => line.demerits)).toEqual([1 + 50, 1 + 50 + 200, 1 + 200]);
   });
 
   it("retains whole-word choices and reuses all fragment measurements across solves", () => {
     const original = prepare("aaa bbbbbbb ccc", measure);
     const unchanged = addHyphenation(original, (word) => [word], measure);
-    expect(solve(unchanged, 70)).toEqual(solve(original, 70));
+    expect(breakLines(unchanged, 70)).toEqual(breakLines(original, 70));
     let calls = 0;
     const prepared = addHyphenation(original, split, (text) => {
       calls++;
       return measure(text);
     });
     const measured = calls;
-    expect(solve(prepared, 500).lines.map((line) => getLineText(prepared, line))).toEqual([
+    expect(breakLines(prepared, 500).lines.map((line) => getLineText(prepared, line))).toEqual([
       "aaa bbbbbbb ccc",
     ]);
-    solve(prepared, 80);
-    solve(prepared, 120);
+    breakLines(prepared, 80);
+    breakLines(prepared, 120);
     expect(calls).toBe(measured);
     expect(prepared.words).toEqual(original.words);
   });

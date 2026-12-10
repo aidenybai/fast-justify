@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { addHyphenation, getLineText, prepare, solve, type Run } from "../src/index";
+import { addHyphenation, getLineText, prepare, breakLines, type Run } from "../src/index";
 
 type Style = "code";
 
@@ -40,7 +40,7 @@ it("maps every word, gap and line back to offsets in the joined source", () => {
   for (const [index, word] of prepared.words.entries()) {
     expect(source.slice(starts[index], starts[index] + word.length)).toBe(word);
   }
-  const lines = solve(prepared, 90, { tracking: 0 }).lines;
+  const lines = breakLines(prepared, 90, { letterSpacing: 0 }).lines;
   expect(lines.length).toBeGreaterThan(1);
   for (const line of lines) {
     const lineStart = starts[line.start];
@@ -65,7 +65,7 @@ it("keeps a run's nonbreaking spaces inside one word and offsets hyphenated brea
   const starts = prepared.starts ?? [];
   expect(prepared.words).toEqual(["Then", "bun\u00a0run\u00a0check", "before", "typesetting."]);
   expect(prepared.widths[2] - prepared.widths[1]).toBe(130);
-  const lines = solve(prepared, 120, { tracking: 0 }).lines;
+  const lines = breakLines(prepared, 120, { letterSpacing: 0 }).lines;
   const split = lines.find((line) => line.isHyphenated);
   expect(split).toBeDefined();
   if (split === undefined) return;

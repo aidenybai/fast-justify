@@ -1,4 +1,4 @@
-import { solve, type Line } from "fast-justify";
+import { breakLines, type Line } from "fast-justify";
 import type { Paragraph } from "./measure";
 import { getGreedyLines } from "./render";
 
@@ -27,7 +27,7 @@ const TLA_TS_POST: Source = {
 };
 
 const getHyphenatedLines = (paragraph: Paragraph, width: number) =>
-  solve(paragraph.hyphenated ?? paragraph.prepared, width).lines;
+  breakLines(paragraph.hyphenated ?? paragraph.prepared, width).lines;
 
 export const demos: Demo[] = [
   {
@@ -40,7 +40,7 @@ export const demos: Demo[] = [
     getFrames: (paragraph, width) => [
       getGreedyLines(paragraph.prepared, width, false),
       getGreedyLines(paragraph.prepared, width, true),
-      solve(paragraph.prepared, width).lines,
+      breakLines(paragraph.prepared, width).lines,
     ],
   },
   {
@@ -51,8 +51,8 @@ export const demos: Demo[] = [
     states: ["Flush", "Hanging"],
     hasGuides: true,
     getFrames: (paragraph, width) => [
-      solve(paragraph.prepared, width, { hanging: 0, opening: 0 }).lines,
-      solve(paragraph.prepared, width, { opening: 0.7 }).lines,
+      breakLines(paragraph.prepared, width, { hangPunctuation: 0, hangQuotes: 0 }).lines,
+      breakLines(paragraph.prepared, width, { hangQuotes: 0.7 }).lines,
     ],
   },
   {
@@ -64,7 +64,7 @@ export const demos: Demo[] = [
     isNarrow: true,
     shouldHyphenate: true,
     getFrames: (paragraph, width) => [
-      solve(paragraph.prepared, width).lines,
+      breakLines(paragraph.prepared, width).lines,
       getHyphenatedLines(paragraph, width),
     ],
   },
@@ -78,7 +78,7 @@ export const demos: Demo[] = [
     shouldHyphenate: true,
     getFrames: (paragraph, width) => [
       getGreedyLines(paragraph.prepared, width, false),
-      solve(paragraph.prepared, width).lines,
+      breakLines(paragraph.prepared, width).lines,
       getHyphenatedLines(paragraph, width),
     ],
   },

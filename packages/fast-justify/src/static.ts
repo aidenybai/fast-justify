@@ -1,8 +1,8 @@
 import type { Line } from "./fit";
-import { defaultOptions, type Options } from "./options";
+import { resolveOptions, type Options } from "./options";
 import { countGraphemes, type Prepared } from "./prepare";
 import { InvalidInputError } from "./errors";
-import { getLineText, solve } from "./solve";
+import { createSolver, getLineText } from "./solve";
 
 export interface StaticLine {
   line: Line;
@@ -25,13 +25,13 @@ export const getStaticSpacing = (
   prepared: Prepared,
   policy: Partial<Options> = {},
 ): Record<string, string> => {
-  const options = { ...defaultOptions, ...policy };
-  const tracking = formatNumber(options.tracking);
+  const options = resolveOptions(policy);
+  const letterSpacing = formatNumber(options.letterSpacing);
   return {
     "--j-cap": "1000000px",
     "--j-left": "0px",
     "--j-d": "min(var(--j-cap), calc(100cqw - var(--j-n)))",
-    "--j-t": `clamp(-${tracking}px, calc(min(0px, var(--j-d)) * var(--j-m) + max(0px, var(--j-d)) * var(--j-p)), ${tracking}px)`,
+    "--j-t": `clamp(-${letterSpacing}px, calc(min(0px, var(--j-d)) * var(--j-m) + max(0px, var(--j-d)) * var(--j-p)), ${letterSpacing}px)`,
     "--j-s": `max(-${formatNumber(prepared.space * options.shrink)}px, calc((var(--j-d) - var(--j-t) * var(--j-c)) / var(--j-g)))`,
     "--j-gap": `calc(${formatNumber(prepared.space)}px + var(--j-t) + var(--j-s))`,
   };
@@ -40,17 +40,17 @@ export const getStaticSpacing = (
 const getStaticLine = (prepared: Prepared, line: Line, options: Options): StaticLine => {
   const gaps = line.end - line.start - 1;
   const characters = countGraphemes(getLineText(prepared, line));
-  const loose = gaps * prepared.space * options.stretch + characters * options.tracking;
-  const tight = gaps * prepared.space * options.shrink + characters * options.tracking;
-  const natural = formatNumber(line.natural - line.hanging - line.opening);
+  const loose = gaps * prepared.space * options.stretch + characters * options.letterSpacing;
+  const tight = gaps * prepared.space * options.shrink + characters * options.letterSpacing;
+  const natural = formatNumber(line.naturalWidth - line.endHang - line.startHang);
   const properties: Record<string, string> = {
     "--j-n": `${natural}px`,
-    "--j-m": formatCoefficient(tight ? options.tracking / tight : 0),
-    "--j-p": formatCoefficient(loose ? options.tracking / loose : 0),
+    "--j-m": formatCoefficient(tight ? options.letterSpacing / tight : 0),
+    "--j-p": formatCoefficient(loose ? options.letterSpacing / loose : 0),
     "--j-c": String(characters),
     "--j-g": String(Math.max(1, gaps)),
   };
-  if (line.opening) properties["--j-left"] = `${formatNumber(-line.opening)}px`;
+  if (line.startHang) properties["--j-left"] = `${formatNumber(-line.startHang)}px`;
   if (line.isLast) properties["--j-cap"] = "0px";
   if (gaps === 0) properties["--j-s"] = "0px";
   else if (options.mode === "strict") {
@@ -65,6 +65,22 @@ const getStaticLine = (prepared: Prepared, line: Line, options: Options): Static
     properties["--j-s"] = `calc(${shrink} + ${stretch})`;
   }
   return { line, properties };
+};
+
+const hasSameBreaks = (left: readonly Line[] | null, right: readonly Line[] | null) => {
+  if (left === null || right === null) return left === right;
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index++) {
+    if (
+      left[index].start !== right[index].start ||
+      left[index].end !== right[index].end ||
+      left[index].startOffset !== right[index].startOffset ||
+      left[index].endOffset !== right[index].endOffset
+    ) {
+      return false;
+    }
+  }
+  return true;
 };
 
 /** Solve a paragraph at every `step` pixels from `min` to `max`, and merge equal break plans. */
@@ -85,31 +101,27 @@ export const compileStatic = (
   ) {
     throw new InvalidInputError("Invalid static measure range");
   }
-  const options = { ...defaultOptions, ...policy };
+  const options = resolveOptions(policy);
+  const solveAt = createSolver(prepared, options);
   const bands: StaticBand[] = [];
-  let previousPlan = "";
+  let previousLines: Line[] | null = null;
   for (
     let width = min;
     width <= max + 1e-8;
     width = min + Math.round((width - min) / step + 1) * step
   ) {
-    const layout = solve(prepared, width, policy);
-    const isFitted = !layout.lines.some((line) => Math.abs(line.residual) > 0.5);
-    const plan = isFitted
-      ? JSON.stringify(
-          layout.lines.map((line) => [line.start, line.end, line.startOffset, line.endOffset]),
-        )
-      : "native";
+    const layout = solveAt([width]);
+    const lines = layout.lines.some((line) => Math.abs(line.residual) > 0.5) ? null : layout.lines;
     const lastBand = bands.at(-1);
-    if (lastBand && plan === previousPlan) lastBand.max = width + step;
+    if (lastBand && hasSameBreaks(previousLines, lines)) lastBand.max = width + step;
     else {
       bands.push({
         min: width,
         max: width + step,
-        lines: isFitted ? layout.lines.map((line) => getStaticLine(prepared, line, options)) : null,
+        lines: lines && lines.map((line) => getStaticLine(prepared, line, options)),
       });
     }
-    previousPlan = plan;
+    previousLines = lines;
   }
   return bands;
 };

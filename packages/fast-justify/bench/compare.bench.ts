@@ -2,7 +2,7 @@ import texLinebreak from "tex-linebreak";
 import texLinebreak2 from "tex-linebreak2";
 import { describe, test } from "vite-plus/test";
 import { hyphenate } from "../src/english";
-import { addHyphenation, prepare, solve } from "../src/index";
+import { addHyphenation, prepare, breakLines } from "../src/index";
 import { corpora, measure } from "./corpora";
 
 const justice = await import("@kitlangton/justice");
@@ -55,7 +55,8 @@ for (const corpus of corpora) {
     test("solve whole words at 343, 600 and 900px", async (context) => {
       await context.bench.compare(
         context.bench("fast-justify", () => {
-          for (const paragraph of fastJustify) for (const width of WIDTHS) solve(paragraph, width);
+          for (const paragraph of fastJustify)
+            for (const width of WIDTHS) breakLines(paragraph, width);
         }),
         context.bench("Justice", () => {
           for (const paragraph of justicePrepared) {
@@ -81,7 +82,7 @@ for (const corpus of corpora) {
       await context.bench.compare(
         context.bench("fast-justify", () => {
           for (const paragraph of fastJustifyHyphenated) {
-            for (const width of WIDTHS) solve(paragraph, width);
+            for (const width of WIDTHS) breakLines(paragraph, width);
           }
         }),
         context.bench("Justice", () => {

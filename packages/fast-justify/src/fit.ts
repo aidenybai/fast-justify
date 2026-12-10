@@ -6,18 +6,18 @@ export interface Line {
   end: number;
   /** The measure this line was fitted to. */
   width: number;
-  natural: number;
+  naturalWidth: number;
   wordSpacing: number;
-  tracking: number;
+  letterSpacing: number;
   /** Optical credit past the right margin. */
-  hanging: number;
-  /** Optical credit past the left margin. Render the line at `-opening`. */
-  opening: number;
+  endHang: number;
+  /** Optical credit past the left margin. Render the line at `-startHang`. */
+  startHang: number;
   /** Width left over: positive when underfull, negative when overfull. */
   residual: number;
   /** Whether finishing the line spaced its words past the preferred limits. */
   isRelaxed: boolean;
-  cost: number;
+  demerits: number;
   isLast: boolean;
   /** Offset in the first word where the line starts. */
   startOffset?: number;
@@ -30,21 +30,27 @@ export interface Line {
 }
 
 export interface FragmentMetrics {
-  natural: number;
+  naturalWidth: number;
   characters: number;
   isLast: boolean;
   isContinued: boolean;
-  hanging: number;
-  opening: number;
+  endHang: number;
+  startHang: number;
   startProtrusion: number | undefined;
   endProtrusion: number | undefined;
 }
+
+const COMPRESSION_PENALTY = 2;
+const EMERGENCY_STRETCH = 0.15;
 
 const cube = (value: number) => value * value * value;
 
 const CUBE_ROOT_OF_TWO = Math.cbrt(2);
 
-const getNatural = (prepared: Prepared, start: number, end: number, gaps: number) =>
+const isBeyondStretch = (delta: number, capacity: number) =>
+  delta > capacity * CUBE_ROOT_OF_TWO + 0.01;
+
+export const getNatural = (prepared: Prepared, start: number, end: number, gaps: number) =>
   prepared.kerning === undefined
     ? prepared.widths[end] - prepared.widths[start] + gaps * prepared.space
     : prepared.widths[end] -
@@ -52,32 +58,45 @@ const getNatural = (prepared: Prepared, start: number, end: number, gaps: number
       gaps * prepared.space +
       (prepared.kerning[end - 1] - prepared.kerning[start]);
 
+const getCapacity = (prepared: Prepared, gaps: number, characters: number, options: Options) =>
+  gaps * prepared.space * options.stretch + characters * options.letterSpacing;
+
 export const isTooLoose = (
   prepared: Prepared,
-  start: number,
-  end: number,
+  gaps: number,
+  natural: number,
+  characters: number,
+  width: number,
+  options: Options,
+) => isBeyondStretch(width - natural, getCapacity(prepared, gaps, characters, options));
+
+export const isClearlyTooLoose = (
+  prepared: Prepared,
+  gaps: number,
+  natural: number,
+  characters: number,
   width: number,
   options: Options,
 ) => {
-  const gaps = end - start - 1;
-  const characters = prepared.characters[end] - prepared.characters[start] + gaps;
-  const capacity = gaps * prepared.space * options.stretch + characters * options.tracking;
-  return width - getNatural(prepared, start, end, gaps) > capacity * CUBE_ROOT_OF_TWO + 0.01;
+  const capacity = getCapacity(prepared, gaps, characters, options);
+  return isBeyondStretch(width - natural - 1e-9 * (width + natural + capacity), capacity);
 };
 
 export const createLine = (): Line => ({
   start: 0,
   end: 0,
   width: 0,
-  natural: 0,
+  naturalWidth: 0,
   wordSpacing: 0,
-  tracking: 0,
-  hanging: 0,
-  opening: 0,
+  letterSpacing: 0,
+  endHang: 0,
+  startHang: 0,
   residual: 0,
   isRelaxed: false,
-  cost: 0,
+  demerits: 0,
   isLast: false,
+  startOffset: undefined,
+  endOffset: undefined,
   isHyphenated: false,
   fitness: 0,
 });
@@ -112,23 +131,23 @@ export const fitLine = (
   const gaps = end - start - 1;
   const characters =
     fragment?.characters ?? prepared.characters[end] - prepared.characters[start] + gaps;
-  const natural = fragment?.natural ?? getNatural(prepared, start, end, gaps);
+  const natural = fragment?.naturalWidth ?? getNatural(prepared, start, end, gaps);
   const isLast = fragment?.isLast ?? end === prepared.words.length;
-  const hanging = Math.max(
-    (fragment?.hanging ?? prepared.endHangs[end - 1]) * options.hanging,
+  const endHang = Math.max(
+    (fragment?.endHang ?? prepared.endHangs[end - 1]) * options.hangPunctuation,
     (fragment ? (fragment.endProtrusion ?? 0) : (prepared.endProtrusions?.[end - 1] ?? 0)) *
       options.protrusion,
   );
   const startProtrusion = fragment ? fragment.startProtrusion : prepared.startProtrusions?.[start];
-  const opening =
+  const startHang =
     startProtrusion === undefined
-      ? (fragment?.opening ?? prepared.startHangs[start]) * options.opening
+      ? (fragment?.startHang ?? prepared.startHangs[start]) * options.hangQuotes
       : startProtrusion * options.protrusion;
-  const target = width + hanging + opening;
+  const target = width + endHang + startHang;
   const delta = isLast && natural <= target ? 0 : target - natural;
   const spaceBudget = gaps * prepared.space * (delta >= 0 ? options.stretch : options.shrink);
-  const trackingBudget = characters * options.tracking;
-  const capacity = spaceBudget + trackingBudget;
+  const letterSpacingBudget = characters * options.letterSpacing;
+  const capacity = spaceBudget + letterSpacingBudget;
   const ratio = capacity > 0 ? Math.min(1, Math.abs(delta) / capacity) : 0;
   const sign = Math.sign(delta);
   const residual = delta - sign * ratio * capacity;
@@ -139,7 +158,7 @@ export const fitLine = (
           delta /
             Math.max(
               prepared.space,
-              capacity + Math.min(width * options.emergencyStretch, gaps * prepared.space),
+              capacity + Math.min(width * EMERGENCY_STRETCH, gaps * prepared.space),
             ),
         )
       : options.mode === "balanced"
@@ -148,33 +167,29 @@ export const fitLine = (
             ratio + Math.abs(residual) / Math.max(capacity, gaps * prepared.space, prepared.space),
           )
         : 100 * cube(ratio);
-  const missing = Math.max(0, options.lastLine * width - natural);
   const endingCost =
     isLast && (fragment?.isContinued ?? start > 0)
-      ? options.ending === "fit"
-        ? (options.widowPenalty / 300) *
-          Math.min(
-            10000,
-            100 *
-              cube(
-                missing /
-                  Math.max(
-                    prepared.space,
-                    gaps * prepared.space * options.stretch + trackingBudget,
-                  ),
-              ),
-          )
-        : options.widowPenalty * Math.pow(missing / width, 2)
+      ? Math.min(
+          10000,
+          100 *
+            cube(
+              Math.max(0, options.lastLineFill * width - natural) /
+                Math.max(
+                  prepared.space,
+                  gaps * prepared.space * options.stretch + letterSpacingBudget,
+                ),
+            ),
+        )
       : 0;
   const unbounded = capacity > 0 ? delta / capacity : delta === 0 ? 0 : sign * Infinity;
   line.start = start;
   line.end = end;
   line.width = width;
-  line.natural = natural;
+  line.naturalWidth = natural;
   line.wordSpacing = gaps > 0 ? (sign * ratio * spaceBudget) / gaps : 0;
-  line.tracking = sign * ratio * options.tracking;
-  line.hanging = hanging;
-  line.opening = opening;
+  line.letterSpacing = sign * ratio * options.letterSpacing;
+  line.endHang = endHang;
+  line.startHang = startHang;
   line.residual = residual;
   line.isRelaxed = false;
   line.isLast = isLast;
@@ -182,14 +197,11 @@ export const fitLine = (
   finishLine(line, prepared, options);
   const isOverfull = Math.abs(line.residual) > 0.01;
   const isRejected =
-    options.mode === "balanced" &&
-    options.emergencyStretch > 0 &&
-    !isEmergency &&
-    (delta > capacity * CUBE_ROOT_OF_TWO + 0.01 || isOverfull);
-  line.cost = isRejected
+    options.mode === "balanced" && !isEmergency && (isBeyondStretch(delta, capacity) || isOverfull);
+  line.demerits = isRejected
     ? Infinity
     : 1 +
-      strain * (delta < 0 ? options.compressionPenalty : 1) +
+      strain * (delta < 0 ? COMPRESSION_PENALTY : 1) +
       (isOverfull
         ? getOverflowCost(line.residual, line.residual < 0 ? options.mode : "strict")
         : 0) +

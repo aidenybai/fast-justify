@@ -37,7 +37,7 @@ export const renderLines = (
 ) => {
   const words = document.createDocumentFragment();
   for (const [lineIndex, line] of lines.entries()) {
-    let x = -line.opening;
+    let x = -line.startHang;
     const y = lineIndex * lineHeight;
     for (let wordIndex = line.start; wordIndex < line.end; wordIndex++) {
       const piece = getPiece(prepared, line, wordIndex);
@@ -45,14 +45,14 @@ export const renderLines = (
       span.className = "word";
       span.textContent = piece.text;
       span.style.transform = `translate(${x}px, ${y}px)`;
-      span.style.letterSpacing = `${line.tracking}px`;
+      span.style.letterSpacing = `${line.letterSpacing}px`;
       words.append(span);
       x +=
         piece.width +
-        countGraphemes(piece.text) * line.tracking +
+        countGraphemes(piece.text) * line.letterSpacing +
         prepared.space +
         line.wordSpacing +
-        line.tracking;
+        line.letterSpacing;
     }
   }
   root.replaceChildren(words);
@@ -79,14 +79,14 @@ export const getGreedyLines = (prepared: Prepared, width: number, isJustified: b
       start,
       end,
       width,
-      natural,
+      naturalWidth: natural,
       wordSpacing,
-      tracking: 0,
-      hanging: 0,
-      opening: 0,
+      letterSpacing: 0,
+      endHang: 0,
+      startHang: 0,
       residual: isLast ? 0 : width - natural - wordSpacing * gaps,
       isRelaxed: false,
-      cost: 0,
+      demerits: 0,
       isLast,
       isHyphenated: false,
       fitness: 1,

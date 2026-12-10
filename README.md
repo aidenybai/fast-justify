@@ -6,29 +6,27 @@ A paragraph justification engine for the web, with no dependencies. It chooses e
 npm install fast-justify
 ```
 
-fast-justify is a port of Kit Langton's [Justice](https://github.com/kitlangton/justice), with the same layouts.
-
 ## Compose a paragraph
 
 ```ts
-import { getLineText, prepare, solve } from "fast-justify";
+import { breakLines, getLineText, prepare } from "fast-justify";
 
 const prepared = prepare(text, measureTextWidth);
-const layout = solve(prepared, 620);
+const layout = breakLines(prepared, 620);
 
 for (const line of layout.lines) {
   getLineText(prepared, line);
   line.wordSpacing; // CSS word-spacing delta in px
-  line.tracking; // CSS letter-spacing in px
-  line.opening; // render the line at -line.opening
+  line.letterSpacing; // CSS letter-spacing in px
+  line.startHang; // render the line at -line.startHang
 }
 ```
 
 `prepare` measures each word once and keeps prefix sums of the widths. Supply widths in pixels for the exact font and shaping you render with. Reuse the result across widths and options.
 
-`solve` returns the lines, the layout's cost, and how many candidate lines it scored. Each line has its word range, spacing, optical allowances, cost and `residual`. A positive residual means the line is underfull, and a negative one means it's overfull.
+`breakLines` returns the lines, the layout's total `demerits`, and how many candidate lines it scored. Demerits are TeX's name for the cost of a line. Each line has its word range, spacing, optical allowances, demerits and `residual`. A positive residual means the line is underfull, and a negative one means it's overfull.
 
-The engine finds the minimum-cost layout with a dynamic program over word boundaries. It scores each line by the cube of its stretch or shrink, keeps four fitness classes per break (tight, decent, loose, very loose), and adds `adjacentPenalty` when neighboring lines jump more than one class.
+The engine finds the layout with the fewest demerits, with a dynamic program over the break opportunities. It scores each line by the cube of its stretch or shrink ratio and doubles the score of a line that shrinks. It keeps four fitness classes per break: tight, decent, loose and very loose. Neighboring lines that jump more than one class add 100 demerits.
 
 ## Styled runs
 
@@ -46,19 +44,19 @@ Pass runs instead of a string to mix fonts, links or inline code in one paragrap
 ## Line count
 
 ```ts
-solve(prepared, 620, { lines: "ragged" }); // as many lines as text-align: left
-solve(prepared, 620, { lines: 6 }); // exactly six
+breakLines(prepared, 620, { lineCount: "ragged" }); // as many lines as text-align: left
+breakLines(prepared, 620, { lineCount: 6 }); // exactly six
 ```
 
-Fitting a whole paragraph can set it in fewer lines than the browser would, which moves everything after it. `lines` asks for the best layout with exactly that many lines, like TeX's `\looseness`. `"ragged"` counts the lines of a greedy setting at natural spacing.
+Fitting a whole paragraph can set it in fewer lines than the browser would, which moves everything after it. `lineCount` asks for the best layout with exactly that many lines, like TeX's `\looseness`. `"ragged"` counts the lines of a greedy setting at natural spacing.
 
-If the paragraph can't fill the count, because it has fewer break opportunities, `solve` returns the unconstrained optimum. Check `layout.lines.length`. A count below the natural one sets lines overfull, with negative residuals.
+If the paragraph can't fill the count, because it has fewer break opportunities, `breakLines` returns the unconstrained optimum. Check `layout.lines.length`. A count below the natural one sets lines overfull, with negative residuals.
 
-## Per-line measures
+## Set a width for each line
 
 ```ts
-solve(prepared, [620 - 32, 620]); // a first-line indent of 32px
-solve(prepared, [620 - 96, 620 - 96, 620]); // a drop cap two lines tall
+breakLines(prepared, [620 - 32, 620]); // a first-line indent of 32px
+breakLines(prepared, [620 - 96, 620 - 96, 620]); // a drop cap two lines tall
 ```
 
 A `Measure` is one width or one width per line. The last entry repeats for the remaining lines, as in TeX's `\parshape`. The solver keeps the line index in its search state, so it still fits the paragraph as a whole. Each `line.width` is the measure the line was fitted to. Offset the narrow lines in your renderer.
@@ -66,21 +64,21 @@ A `Measure` is one width or one width per line. The last entry repeats for the r
 ## Hyphenation
 
 ```ts
-import { addHyphenation, prepare, solve } from "fast-justify";
+import { addHyphenation, breakLines, prepare } from "fast-justify";
 import { hyphenate } from "fast-justify/english";
 
 const prepared = addHyphenation(prepare(text, measureTextWidth), hyphenate, measureTextWidth);
-const layout = solve(prepared, 620);
+const layout = breakLines(prepared, 620);
 ```
 
 `addHyphenation` takes a `hyphenate(word, index)` callback that returns nonempty parts that join back to the word, or `[word]` to keep it whole. Breaks must fall on grapheme boundaries, and words with a non-breaking space never break. The measure callback gets `(fragment, wordIndex)` and measures each fragment as one shaped string, with its hyphen.
 
-Whole-word and hyphenated breaks compete in the same search. These options price the hyphens:
+Breaks between words and breaks inside words compete in the same search. A line pays fixed demerits for a hyphen:
 
-- `hyphenPenalty`: 50 for each hyphenated line.
-- `consecutiveHyphenPenalty`: 200 for two hyphenated lines in a row.
-- `finalHyphenPenalty`: 200 for a hyphen on the line before the last.
-- `explicitHyphenPenalty`: 20 for a break after a hyphen the source already has, as in "well-known". These lines report an `endOffset` but no `isHyphenated`.
+- 50 for a line that ends with a generated hyphen.
+- 200 more when the line before it also ends with a generated hyphen.
+- 200 for a last line that follows a generated hyphen.
+- 20 for a break after a hyphen the source already has, as in "well-known". These lines report an `endOffset` but no `isHyphenated`.
 
 A hyphenated line keeps source word indices. `line.startOffset` and `line.endOffset` are UTF-16 offsets inside its first and last word, and `line.isHyphenated` asks for a visible trailing `-`. `getLineText` returns the display text. To rebuild the source, drop the generated hyphen and join to the next line without a space. Keep generated hyphens out of screen reader and clipboard text.
 
@@ -104,41 +102,36 @@ addHyphenation(
 ## Options
 
 ```ts
-solve(prepared, 620, {
+breakLines(prepared, 620, {
   mode: "balanced",
   stretch: 0.6,
   shrink: 0.25,
-  tracking: 0.3,
-  compressionPenalty: 2,
-  emergencyStretch: 0.15,
-  hanging: 1,
-  opening: 0.3,
+  letterSpacing: 0.3,
+  hangPunctuation: 1,
+  hangQuotes: 0.3,
   protrusion: 1,
-  adjacentPenalty: 100,
-  lastLine: 0.33,
-  ending: "fit",
-  widowPenalty: 300,
+  lastLineFill: 0.33,
 });
 ```
 
-These are the defaults, exported as `defaultOptions`. Each field has a one-line description in the `Options` type.
+These are the defaults, exported as `defaultOptions`. The `Options` type describes each field. `lineCount` has no default.
 
-Balanced mode first fits with the stretch limit, then tries again with emergency credit if no layout fits. The credit is at most `width * emergencyStretch`, and at most one measured space per gap. It changes which breaks win, not how far spacing may go. Strict mode keeps the stretch and shrink limits hard. In both modes, shrink and tracking stay bounded, and a last line that fits stays ragged.
+Balanced mode first fits with the stretch limit, then tries again with emergency credit if no layout fits. The credit is at most 15% of the width, and at most one measured space per gap. It changes which breaks win, not how far spacing may go. Strict mode keeps the stretch and shrink limits hard. In both modes, shrink and letter spacing stay bounded, and a last line that fits stays ragged.
 
-`solve` throws `InvalidInputError`, a `RangeError`, for a measure that isn't positive and finite, or for an option out of range.
+`breakLines` throws `InvalidInputError`, a `RangeError`, for a measure that isn't positive and finite, for an unknown option, or for an option out of range.
 
 ## Optical margins
 
-Trailing punctuation hangs past the right margin by its measured width, scaled by `hanging`. An opening quote hangs past the left margin by `opening` of its width.
+Trailing punctuation hangs past the right margin by its measured width, scaled by `hangPunctuation`. An opening quote hangs past the left margin by `hangQuotes` of its width.
 
 ```ts
 import { addOpticalMargins } from "fast-justify";
 
 const optical = addOpticalMargins(prepared, (text, wordIndex) => measureInkEdges(text, wordIndex));
-const layout = solve(optical, 620);
+const layout = breakLines(optical, 620);
 ```
 
-For glyph-specific margins, `addOpticalMargins` takes a callback that returns `{ start, end }` in pixels for the face you render with. It runs on whole words, on word endings after each break, and on the generated hyphen. Call it after `addHyphenation`. The `start` value replaces the quote allowance, and the larger of `end` and the punctuation allowance wins. Set `protrusion: 0` to turn off the supplied margins and keep punctuation hanging.
+For margins that follow each glyph's ink, `addOpticalMargins` takes a callback that returns `{ start, end }` in pixels for the face you render with. It runs on whole words, on word endings after each break, and on the generated hyphen. Call it after `addHyphenation`. The `start` value replaces the quote allowance, and the larger of `end` and the punctuation allowance wins. Set `protrusion: 0` to turn off the supplied margins and keep punctuation hanging.
 
 ## Kerning across spaces
 
@@ -148,9 +141,9 @@ import { addKerning } from "fast-justify";
 const kerned = addKerning(prepared, (text, wordIndex) => measureTextWidth(text));
 ```
 
-Many fonts kern a letter against the space next to it. In Work Sans, "T A" is 1.2px narrower than its three glyphs, so a line of 13 words can render 6px narrower than the sum of its words. `addKerning` measures each gap as the last letter, a space and the first letter, and `solve` adds the difference to each line's width. Call it when you render each line as one run of text. Skip it when you position each word on its own, since the browser then kerns nothing across the gap.
+Fonts such as Work Sans kern a letter against the space next to it. In Work Sans, "T A" is 1.2&nbsp;px narrower than its three glyphs, so a line of 13 words can render 6&nbsp;px narrower than the sum of its words. `addKerning` measures each gap as the last letter, a space and the first letter, and `breakLines` adds the difference to each line's width. Call it when you render each line as one run of text. Skip it when you position each word on its own, since the browser then kerns nothing across the gap.
 
-## Build-time compilation
+## Compile CSS bands at build time
 
 ```ts
 import { compileStatic, getStaticSpacing } from "fast-justify/static";
@@ -170,7 +163,7 @@ A band whose `lines` is `null` doesn't fit at that width. Keep native wrapping t
 
 ## Rendering
 
-fast-justify doesn't measure text or touch the DOM. Render each line separately with wrapping off, and apply its `wordSpacing`, `tracking` and `-opening` offset. The engine assumes letter spacing applies once per grapheme, spaces included. Non-breaking spaces stay inside a word and get no word spacing.
+fast-justify doesn't measure text or touch the DOM. Render each line separately with wrapping off, and apply its `wordSpacing`, `letterSpacing` and `-startHang` offset. The engine assumes letter spacing applies once per grapheme, spaces included. Non-breaking spaces stay inside a word and get no word spacing.
 
 Measure and render with the same kerning and ligature settings. Browsers turn off ligatures when `letter-spacing` isn't zero, so a word measured with its "fi" ligature renders wider on a tracked line. Set `font-variant-ligatures: none` where you measure and where you render.
 
@@ -184,13 +177,13 @@ pnpm dev # the website, which imports the library source
 pnpm test
 pnpm bench # Node benchmarks
 pnpm --filter fast-justify bench:browser # Chromium benchmarks with Vitest browser mode
-pnpm --filter fast-justify conformance # rendered line widths in Chromium, across 22 Google Fonts
+pnpm --filter fast-justify conformance # rendered line widths in Chromium, across 22 Google Fonts and 26 languages
 pnpm --filter fast-justify conformance:catalog # the same across every Google Font, from Fontsource
 pnpm check
 pnpm typecheck
 ```
 
-`packages/fast-justify/src/solve.ts` is the line breaker, `static.ts` is the band compiler, and `english.ts` is the English hyphenator. The conformance suite measures each paragraph in a real font, solves it, renders every line as one run of text with its spacing, and checks that the browser's width matches the engine's within 0.25px. `bench/compare.bench.ts` times fast-justify against Justice, tex-linebreak and tex-linebreak2 on the same corpora.
+`packages/fast-justify/src/solve.ts` is the line breaker, `static.ts` is the band compiler, and `english.ts` is the English hyphenator. The conformance suite measures each paragraph in a real font, solves it, renders every line as one run of text with its spacing, and checks that the browser's width matches the engine's within 0.25&nbsp;px. `bench/compare.bench.ts` times fast-justify against Justice, tex-linebreak and tex-linebreak2 on the same corpora.
 
 `pnpm --filter fast-justify patterns` regenerates `english-patterns.ts` from hyph-utf8, and `pnpm --filter fast-justify corpora` regenerates the benchmark corpora from Project Gutenberg.
 

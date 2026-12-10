@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { addHyphenation, addOpticalMargins, getLineText, prepare, solve } from "../src/index";
+import { addHyphenation, addOpticalMargins, getLineText, prepare, breakLines } from "../src/index";
 import { compileStatic } from "../src/static";
 import { measure } from "./fixtures/measure";
 
@@ -23,7 +23,7 @@ it("covers every sampled measure once, coalescing identical plans without losing
     const selected = bands.filter((band) => band.min <= width && band.max > width);
     expect(selected.length).toBe(1);
     const actual = selected[0].lines?.map((line) => getLineText(prepared, line.line));
-    const layout = solve(prepared, width);
+    const layout = breakLines(prepared, width);
     expect(actual).toEqual(
       layout.lines.some((line) => Math.abs(line.residual) > 0.5)
         ? undefined

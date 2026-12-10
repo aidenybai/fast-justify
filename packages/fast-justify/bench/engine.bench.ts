@@ -1,6 +1,6 @@
 import { describe, test } from "vite-plus/test";
 import { hyphenate } from "../src/english";
-import { addHyphenation, prepare, solve } from "../src/index";
+import { addHyphenation, prepare, breakLines } from "../src/index";
 import { compileStatic } from "../src/static";
 import { corpora, measure } from "./corpora";
 
@@ -38,12 +38,12 @@ describe("solve at 343, 600 and 900px", () => {
       await context.bench.compare(
         context.bench("whole words", { perProject: true }, () => {
           for (const paragraph of corpus.prepared) {
-            for (const width of WIDTHS) solve(paragraph, width);
+            for (const width of WIDTHS) breakLines(paragraph, width);
           }
         }),
         context.bench("hyphenated", { perProject: true }, () => {
           for (const paragraph of corpus.hyphenated) {
-            for (const width of WIDTHS) solve(paragraph, width);
+            for (const width of WIDTHS) breakLines(paragraph, width);
           }
         }),
         RUN_OPTIONS,

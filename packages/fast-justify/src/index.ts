@@ -11,4 +11,4 @@ export {
   type Run,
   type WordFragments,
 } from "./prepare";
-export { getLineText, solve, type Layout } from "./solve";
+export { breakLines, getLineText, type Layout } from "./solve";
