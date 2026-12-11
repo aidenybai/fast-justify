@@ -185,14 +185,18 @@ const createSourceMeasure = <Style>(
     }
     return measurer(piece);
   };
-  const measureSource = (sourceStart: number, sourceEnd: number, hasHyphen: boolean) => {
+  const getRunIndex = (position: number) => {
     let firstRun = 0;
     let lastRun = runs.length - 1;
     while (firstRun < lastRun) {
       const middleRun = (firstRun + lastRun) >> 1;
-      if (runEnds[middleRun] > sourceStart) lastRun = middleRun;
+      if (runEnds[middleRun] > position) lastRun = middleRun;
       else firstRun = middleRun + 1;
     }
+    return firstRun;
+  };
+  const measureSource = (sourceStart: number, sourceEnd: number, hasHyphen: boolean) => {
+    const firstRun = getRunIndex(sourceStart);
     let width = 0;
     let runStart = firstRun > 0 ? runEnds[firstRun - 1] : 0;
     for (let runIndex = firstRun; runStart < sourceEnd; runIndex++) {
@@ -208,7 +212,7 @@ const createSourceMeasure = <Style>(
     }
     return width;
   };
-  return { text, runEnds, measurePiece, measureSource };
+  return { text, runEnds, getRunIndex, measurePiece, measureSource };
 };
 
 /** Measure a paragraph once, to break it into lines at any width. */
@@ -374,9 +378,12 @@ export const addHyphenation = <Style>(
 /** Measure the kerning across each space, for renderers that set each line as one run of text. */
 export const addKerning = <Style>(
   prepared: Prepared<Style>,
-  measure: (text: string, wordIndex: number) => number,
+  measure: (text: string, style: Style | undefined) => number,
 ): Prepared<Style> => {
   const kerning = new Float64Array(prepared.words.length);
+  const runs = prepared.runs ?? [];
+  const starts = prepared.starts;
+  const source = createSourceMeasure(runs, measure, "Invalid measured kerning width");
   let segmenter: Intl.Segmenter | undefined;
   const getEdgeGraphemes = (word: string) => {
     if (isPlain(word)) return [word[0], word[word.length - 1]];
@@ -384,20 +391,44 @@ export const addKerning = <Style>(
     const graphemes = Array.from(segmenter.segment(word), (segment) => segment.segment);
     return [graphemes[0], graphemes[graphemes.length - 1]];
   };
-  const measureText = (text: string, wordIndex: number) => {
-    const width = measure(text, wordIndex);
-    if (!isFiniteNonnegative(width)) throw new InvalidInputError("Invalid measured kerning width");
-    return width;
+  const hasOneStyle = (fromRun: number, toRun: number) => {
+    for (let runIndex = fromRun + 1; runIndex <= toRun; runIndex++) {
+      if (runs[runIndex].text.length > 0 && runs[runIndex].style !== runs[fromRun].style) {
+        return false;
+      }
+    }
+    return true;
   };
   for (let wordIndex = 1; wordIndex < prepared.words.length; wordIndex++) {
-    const last = getEdgeGraphemes(prepared.words[wordIndex - 1])[1];
+    const word = prepared.words[wordIndex - 1];
+    const last = getEdgeGraphemes(word)[1];
     const first = getEdgeGraphemes(prepared.words[wordIndex])[0];
+    const wordEnd = starts === undefined ? 0 : starts[wordIndex - 1] + word.length;
+    const spaceRun = source.getRunIndex(wordEnd);
+    const isKernedBefore = hasOneStyle(source.getRunIndex(wordEnd - last.length), spaceRun);
+    const isKernedAfter = hasOneStyle(
+      spaceRun,
+      starts === undefined ? 0 : source.getRunIndex(starts[wordIndex] + first.length - 1),
+    );
+    const style = runs[spaceRun]?.style;
     kerning[wordIndex] =
-      kerning[wordIndex - 1] +
-      measureText(`${last} ${first}`, wordIndex - 1) -
-      measureText(last, wordIndex - 1) -
-      measureText(" ", wordIndex - 1) -
-      measureText(first, wordIndex - 1);
+      isKernedBefore && isKernedAfter
+        ? kerning[wordIndex - 1] +
+          source.measurePiece(`${last} ${first}`, style) -
+          source.measurePiece(last, style) -
+          source.measurePiece(" ", style) -
+          source.measurePiece(first, style)
+        : kerning[wordIndex - 1] +
+          (isKernedBefore
+            ? source.measurePiece(`${last} `, style) -
+              source.measurePiece(last, style) -
+              source.measurePiece(" ", style)
+            : 0) +
+          (isKernedAfter
+            ? source.measurePiece(` ${first}`, style) -
+              source.measurePiece(" ", style) -
+              source.measurePiece(first, style)
+            : 0);
     if (!Number.isFinite(kerning[wordIndex])) {
       throw new InvalidInputError("Invalid measured kerning width");
     }

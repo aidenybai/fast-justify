@@ -36,3 +36,23 @@ it("adds no kerning to a paragraph without words", () => {
   expect([...(kerned.kerning ?? [])]).toEqual([]);
   expect(breakLines(kerned, 100).lines).toEqual([]);
 });
+
+it("keeps the kerning on the side of a space that shares the space's style", () => {
+  const calls: string[] = [];
+  const kerned = addKerning(
+    prepare([{ text: "To To " }, { text: "To To", style: "code" }], measure),
+    (text, style) => {
+      calls.push(`${text}|${style}`);
+      return text === "o T" ? 18 : text === "o " ? 11 : measure(text);
+    },
+  );
+  expect([...(kerned.kerning ?? [])]).toEqual([0, -2, -3, -5]);
+  expect(calls).toContain("o T|code");
+  expect(calls).toContain("o T|undefined");
+  expect(new Set(calls).size).toBe(calls.length);
+  const after = addKerning(
+    prepare([{ text: "To" }, { text: " To", style: "code" }], measure),
+    (text) => (text === " T" ? 10 : measure(text)),
+  );
+  expect([...(after.kerning ?? [])]).toEqual([0, -2]);
+});

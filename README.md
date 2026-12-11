@@ -184,10 +184,10 @@ const withMargins = addOpticalMargins(prepared, (text) => ({
 ### `addKerning`
 
 ```ts
-const kerned = addKerning(prepared, (text) => context.measureText(text).width);
+const kerned = addKerning(prepared, measure);
 ```
 
-`addKerning` measures the kerning across each space. Use it when you render each line as one run of text.
+`measure` is the callback you passed to `prepare`. `addKerning` measures the kerning across each space in the space's style. Where the style changes at a space, it keeps only the kerning on the side that shares the space's style. Use it when you render each line as one run of text.
 
 ### `renderStatic`
 
