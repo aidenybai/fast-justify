@@ -220,5 +220,6 @@ export const createLetterCounter = (
 
 export const createLineCounter = () => {
   const kinds = createGraphemeKinds();
-  return (text: string) => createLetterCounter([text], kinds).count(text);
+  return (text: string) =>
+    isPlain(text) ? text.length : createLetterCounter([text], kinds).count(text);
 };
