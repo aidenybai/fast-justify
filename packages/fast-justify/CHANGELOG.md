@@ -1,5 +1,14 @@
 # fast-justify
 
+## 0.0.5
+
+### Patch Changes
+
+- 8e88b5d: `addKerning` takes the same `measure` as `prepare` and measures the kerning across each space in the space's style. Where the style changes at a space, it keeps only the kerning on the side that shares the space's style. Its callback's second argument is now the style instead of the word's index.
+- c630b09: `compileStatic` counts the letters in a line of plain text from its length instead of building a letter counter for it, so Latin paragraphs compile about 3% faster than in 0.0.4.
+- c01fc19: `breakLines` checks both pruning conditions for cursive scripts in one pass over the breaks, so Arabic paragraphs solve about 5% faster.
+- 3f9b1de: `prepare` takes runs of kind `"unbreakable"`, which lines never break inside, such as inline code. `startEdge` and `endEdge` add the width of the run's padding and border.
+
 ## 0.0.4
 
 ### Patch Changes
