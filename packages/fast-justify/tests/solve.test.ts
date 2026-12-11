@@ -10,8 +10,10 @@ import {
   type Options,
   type Prepared,
 } from "../src/index";
-import { countLetters } from "../src/letters";
+import { createLineCounter } from "../src/letters";
 import { createRandom, measure } from "./fixtures/measure";
+
+const countLetters = createLineCounter();
 
 const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
 const OPENING_QUOTE = /^[“‘"'«‹»›„‚]/u;

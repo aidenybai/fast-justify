@@ -11,7 +11,7 @@ import {
   type Line,
 } from "./fit";
 import { InvalidInputError } from "./errors";
-import { createNeutralMarkTest, type Scripts } from "./letters";
+import type { Scripts } from "./letters";
 import { getWidths, resolveOptions, type Measure, type Options } from "./options";
 import type { Prepared, WordFragments } from "./prepare";
 
@@ -425,22 +425,21 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
   const characters = prepared.characters;
   const kerning = prepared.kerning;
   const spaceDeltas = prepared.spaceDeltas;
-  const isNeutralMark = createNeutralMarkTest();
   let node = 0;
-  let leadingMarks = 0;
+  let joinedMarks = 0;
   for (let wordIndex = 0; wordIndex < wordCount; wordIndex++) {
     const kern =
       (kerning === undefined ? 0 : kerning[wordIndex]) +
       (spaceDeltas === undefined ? 0 : spaceDeltas[wordIndex]);
     const spacesBefore = wordIndex + (noBreakSpaces === undefined ? 0 : noBreakSpaces[wordIndex]);
     if (
-      isNeutralMark(prepared.words[wordIndex]) &&
+      hasLeadingMark(prepared, wordIndex) &&
       (scripts === undefined ||
         scripts.isCursive[Math.max(scripts.strongs[wordIndex] - 1, 0)] === 0)
     ) {
-      leadingMarks++;
+      joinedMarks++;
     }
-    const charactersBefore = characters[wordIndex] + wordIndex - leadingMarks;
+    const charactersBefore = characters[wordIndex] + wordIndex - joinedMarks;
     graph.startNaturals[node] = widths[wordIndex] + kern;
     graph.startCharacters[node] = charactersBefore;
     if (noBreakSpaces !== undefined) graph.startSpaces[node] = spacesBefore;
@@ -458,7 +457,7 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
       graph.isExplicit[node] = isExplicit;
       graph.startNaturals[node] = widths[wordIndex + 1] - fragments.widths[head] + kern;
       graph.startCharacters[node] =
-        characters[wordIndex + 1] - fragments.characters[head] + wordIndex - leadingMarks;
+        characters[wordIndex + 1] - fragments.characters[head] + wordIndex - joinedMarks;
       graph.endNaturals[node] = widths[wordIndex] + fragments.hyphenWidths[tail] + kern;
       graph.endCharacters[node] = charactersBefore + fragments.characters[tail] + 1 - isExplicit;
       if (noBreakSpaces !== undefined) {
@@ -470,7 +469,7 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
     graph.words[node] = wordIndex + 1;
     graph.lastWords[node] = wordIndex;
     graph.endNaturals[node] = widths[wordIndex + 1] + kern;
-    graph.endCharacters[node] = characters[wordIndex + 1] + wordIndex - leadingMarks;
+    graph.endCharacters[node] = characters[wordIndex + 1] + wordIndex - joinedMarks;
     if (noBreakSpaces !== undefined) {
       graph.endSpaces[node] = wordIndex + noBreakSpaces[wordIndex + 1];
     }
@@ -478,6 +477,10 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
   graph.scripts = scripts === undefined ? undefined : createScriptBreaks(prepared, scripts, graph);
   return graph;
 };
+
+const hasLeadingMark = (prepared: Prepared, wordIndex: number) =>
+  prepared.leadingMarks !== undefined &&
+  prepared.leadingMarks[wordIndex + 1] > prepared.leadingMarks[wordIndex];
 
 const createScriptBreaks = (
   prepared: Prepared,
@@ -493,7 +496,6 @@ const createScriptBreaks = (
     isCursiveBefore: arrays.takeBytes(),
     endHyphens: arrays.takeBytes(),
   };
-  const isNeutralMark = createNeutralMarkTest();
   for (let node = 0; node <= graph.lastBreak; node++) {
     const wordIndex = graph.words[node];
     const offset = graph.offsets[node];
@@ -515,7 +517,7 @@ const createScriptBreaks = (
     }
     const isCursiveBefore = scripts.isCursive[Math.max(strongs - 1, 0)];
     const startNeutrals =
-      offset === 0 && wordIndex < prepared.words.length && isNeutralMark(prepared.words[wordIndex])
+      offset === 0 && wordIndex < prepared.words.length && hasLeadingMark(prepared, wordIndex)
         ? neutrals - 1
         : neutrals;
     breaks.strongs[node] = strongs;

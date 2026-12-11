@@ -9,8 +9,10 @@ import {
   type OpticalMargins,
   type Options,
 } from "../src/index";
-import { countLetters } from "../src/letters";
+import { createLineCounter } from "../src/letters";
 import { createRandom } from "./fixtures/measure";
+
+const countLetters = createLineCounter();
 
 type MeasureOptical = (text: string, index: number) => OpticalMargins;
 

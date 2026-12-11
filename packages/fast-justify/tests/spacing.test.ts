@@ -1,7 +1,9 @@
 import { expect, it } from "vite-plus/test";
 import { addOpticalMargins, breakLines, getLineText, prepare, type Line } from "../src/index";
-import { countLetters } from "../src/letters";
+import { createLineCounter } from "../src/letters";
 import { measure } from "./fixtures/measure";
+
+const countLetters = createLineCounter();
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 

@@ -1,5 +1,5 @@
 import type { Line } from "./fit";
-import { countLetters } from "./letters";
+import { createLineCounter } from "./letters";
 import { resolveOptions, type Options } from "./options";
 import type { Prepared } from "./prepare";
 import { InvalidInputError } from "./errors";
@@ -40,7 +40,12 @@ export const getStaticSpacing = (
 
 const WORD_SPACE = /[ \u00a0]/g;
 
-const getStaticLine = (prepared: Prepared, line: Line, options: Options): StaticLine => {
+const getStaticLine = (
+  prepared: Prepared,
+  line: Line,
+  options: Options,
+  countLetters: (text: string) => number,
+): StaticLine => {
   const text = getLineText(prepared, line);
   const gaps = text.match(WORD_SPACE)?.length ?? 0;
   const characters = countLetters(text);
@@ -107,6 +112,7 @@ export const compileStatic = (
   }
   const options = resolveOptions(policy);
   const solveAt = createSolver(prepared, options);
+  const countLetters = createLineCounter();
   const bands: StaticBand[] = [];
   let previousLines: Line[] | null = null;
   for (
@@ -122,7 +128,7 @@ export const compileStatic = (
       bands.push({
         min: width,
         max: width + step,
-        lines: lines && lines.map((line) => getStaticLine(prepared, line, options)),
+        lines: lines && lines.map((line) => getStaticLine(prepared, line, options, countLetters)),
       });
     }
     previousLines = lines;

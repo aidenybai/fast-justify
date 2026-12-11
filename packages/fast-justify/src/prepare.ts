@@ -1,5 +1,5 @@
 import { InvalidInputError } from "./errors";
-import { createLetterCounter, getScripts, isAsciiLetter, isPlain, type Scripts } from "./letters";
+import { createLetterCounter, isAsciiLetter, isPlain, type Scripts } from "./letters";
 import { isFiniteNonnegative } from "./options";
 
 export interface Prepared<Style = unknown> {
@@ -32,6 +32,8 @@ export interface Prepared<Style = unknown> {
   hyphenation?: readonly (WordFragments | undefined)[];
   /** Where the script changes, when the paragraph has a script that takes no letter spacing. */
   scripts?: Scripts;
+  /** Prefix sums of the words that start with a mark that joins the space before it, when any word does. */
+  leadingMarks?: Int32Array;
 }
 
 export interface WordFragments {
@@ -305,7 +307,8 @@ export const prepare = <Style = undefined>(
     starts,
     runs,
     hyphenation,
-    scripts: letterCounter.hasCursive() ? getScripts(words) : undefined,
+    scripts: letterCounter.getScripts(),
+    leadingMarks: letterCounter.getLeadingMarks(),
   };
 };
 

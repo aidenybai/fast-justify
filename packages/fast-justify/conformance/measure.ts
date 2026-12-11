@@ -1,5 +1,7 @@
 import { getLineText, type Line, type Prepared } from "../src/index";
-import { countLetters } from "../src/letters";
+import { createLineCounter } from "../src/letters";
+
+const countLetters = createLineCounter();
 
 export interface Case {
   prepared: Prepared;
