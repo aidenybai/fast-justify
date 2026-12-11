@@ -25,7 +25,6 @@ export interface Layout {
 type Pass = "fit" | "emergency" | "overflow";
 
 interface Search {
-  widths: readonly number[];
   lineCount: number;
   stateCount: number;
   openLineCount: number;
@@ -33,7 +32,6 @@ interface Search {
   finalCount: number;
   costs: Float64Array;
   previous: Int32Array;
-  candidates: number;
 }
 
 const FITNESS_CLASSES = 4;
@@ -71,16 +69,17 @@ const createArrays = (length: number, floatCount: number, intCount: number, byte
   };
 };
 
-const createSearch = (
+const getSearch = (
   widths: readonly number[],
   targetLines: number,
   breakCount: number,
+  last: Search | undefined,
 ): Search => {
   const lineCount = targetLines > 0 ? targetLines + 1 : widths.length;
+  if (last !== undefined && last.lineCount === lineCount) return last;
   const stateCount = FITNESS_CLASSES * lineCount;
   const arrays = createArrays((breakCount + 1) * stateCount, 1, 1, 0);
   return {
-    widths,
     lineCount,
     stateCount,
     openLineCount: targetLines > 0 ? targetLines : lineCount,
@@ -88,7 +87,6 @@ const createSearch = (
     finalCount: targetLines > 0 ? FITNESS_CLASSES : stateCount,
     costs: arrays.takeFloats(),
     previous: arrays.takeInts(),
-    candidates: 0,
   };
 };
 
@@ -140,7 +138,8 @@ const getCheapestSlot = (costs: Float64Array, from: number, count: number) => {
 const traceLayout = (
   search: Search,
   lastBreak: number,
-  fitCandidate: (start: number, end: number, width: number) => Line,
+  candidates: number,
+  fitCandidate: (start: number, end: number, lineIndex: number) => Line,
 ): Layout => {
   const terminal = getCheapestSlot(
     search.costs,
@@ -152,13 +151,7 @@ const traceLayout = (
     const source = search.previous[slot];
     const start = Math.floor(source / search.stateCount);
     const lineIndex = Math.floor((source % search.stateCount) / FITNESS_CLASSES);
-    const line = {
-      ...fitCandidate(
-        start,
-        Math.floor(slot / search.stateCount),
-        getLineWidth(search.widths, lineIndex),
-      ),
-    };
+    const line = { ...fitCandidate(start, Math.floor(slot / search.stateCount), lineIndex) };
     if (start > 0 && Math.abs((source % FITNESS_CLASSES) - line.fitness) > 1) {
       line.demerits += ADJACENT_PENALTY;
     }
@@ -167,7 +160,7 @@ const traceLayout = (
   return {
     lines: lines.reverse(),
     demerits: search.costs[terminal],
-    candidates: search.candidates,
+    candidates,
   };
 };
 
@@ -761,12 +754,15 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     }
     return cost;
   };
+  let lastSearch: Search | undefined;
   return (widths: readonly number[]): Layout => {
-    const search = createSearch(
+    const search = getSearch(
       widths,
       getTargetLineCount(prepared, graph, widths, options),
       lastBreak,
+      lastSearch,
     );
+    lastSearch = search;
     const reach: Reach = {
       widest: getWidest(widths),
       narrowest: getNarrowest(widths),
@@ -779,6 +775,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     const lineCount = search.lineCount;
     const openLineCount = search.openLineCount;
     const narrowest = reach.narrowest;
+    let scoredCandidates = 0;
     const runPass = (pass: Pass) => {
       const isEmergency = pass !== "fit";
       const isRejecting = !isEmergency && options.mode === "balanced";
@@ -980,7 +977,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
           }
         }
       }
-      search.candidates += candidates;
+      scoredCandidates += candidates;
       return hasReachedEnd(search, lastBreak);
     };
     const isEmergency = !runPass("fit");
@@ -988,12 +985,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       throw new InvalidInputError("Measurements are too large to score");
     }
     layoutLineCount = 0;
-    return traceLayout(search, lastBreak, (start, end, width) => {
+    return traceLayout(search, lastBreak, scoredCandidates, (start, end, lineIndex) => {
       layoutEnds[layoutLineCount++] = end;
       const line = fitCandidate(
         start,
         end,
-        width,
+        getLineWidth(widths, lineIndex),
         getNatural(prepared, graph, start, end),
         countCharacters(prepared, graph, start, end),
         isEmergency,
