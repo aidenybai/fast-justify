@@ -435,7 +435,8 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
     const spacesBefore = wordIndex + (noBreakSpaces === undefined ? 0 : noBreakSpaces[wordIndex]);
     if (
       isNeutralMark(prepared.words[wordIndex]) &&
-      (scripts === undefined || scripts.isCursive[Math.max(scripts.strongs[wordIndex] - 1, 0)] === 0)
+      (scripts === undefined ||
+        scripts.isCursive[Math.max(scripts.strongs[wordIndex] - 1, 0)] === 0)
     ) {
       leadingMarks++;
     }
@@ -514,9 +515,7 @@ const createScriptBreaks = (
     }
     const isCursiveBefore = scripts.isCursive[Math.max(strongs - 1, 0)];
     const startNeutrals =
-      offset === 0 &&
-      wordIndex < prepared.words.length &&
-      isNeutralMark(prepared.words[wordIndex])
+      offset === 0 && wordIndex < prepared.words.length && isNeutralMark(prepared.words[wordIndex])
         ? neutrals - 1
         : neutrals;
     breaks.strongs[node] = strongs;

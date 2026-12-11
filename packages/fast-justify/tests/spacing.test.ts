@@ -50,7 +50,9 @@ it("spaces the letters of each line as Chromium does for that line set alone", (
         const lineText = getLineText(prepared, line);
         const spaces = lineText.match(/[ \u00a0]/g)?.length ?? 0;
         expect(
-          line.naturalWidth + line.wordSpacing * spaces + line.letterSpacing * countLetters(lineText),
+          line.naturalWidth +
+            line.wordSpacing * spaces +
+            line.letterSpacing * countLetters(lineText),
           lineText,
         ).toBeCloseTo(getTarget(line), 6);
         checked++;

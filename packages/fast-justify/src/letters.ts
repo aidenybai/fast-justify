@@ -169,7 +169,11 @@ export const createLetterCounter = (texts: readonly string[]) => {
       for (const segment of kinds.getGraphemes(next)) {
         if (unitsAtOffsets !== undefined) {
           unitsAtOffsets[segment.index] = count;
-          unitsAtOffsets.fill(Number.NaN, segment.index + 1, segment.index + segment.segment.length);
+          unitsAtOffsets.fill(
+            Number.NaN,
+            segment.index + 1,
+            segment.index + segment.segment.length,
+          );
         }
         count += getUnits(segment.segment);
       }
