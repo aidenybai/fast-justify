@@ -5,11 +5,39 @@
 
 Fast paragraph justification for the web.
 
-Browsers set one line at a time, so `text-align: justify` leaves some gaps far wider than others. fast-justify chooses every break in a paragraph together, as TeX does, and returns the spacing for each line.
+Browsers set one line at a time, so `text-align: justify` leaves some gaps far wider than others. fast-justify chooses every break in a paragraph together with Knuth and Plass's algorithm from TeX, and returns the word and letter spacing for each line.
 
 <a href="https://fast-justify.aidenybai.com"><img src=".github/demo.gif" alt="The demo switches a paragraph from ragged, to text-align: justify, to fast-justify, then narrows the column as fast-justify sets it again" width="480"></a>
 
 **[Try the demo](https://fast-justify.aidenybai.com)**
+
+## How it works
+
+1. `prepare` measures each word once, with a function you pass.
+2. `breakLines` chooses every break in the paragraph together, for a width you pass.
+3. You render each line with the spacing it returns.
+
+Here, fast-justify sets a paragraph in 17 px Lora at 320 px:
+
+```ts
+const text =
+  "Browsers set one line at a time, so text-align: justify leaves some gaps far wider than others. fast-justify chooses every break in a paragraph together, as TeX does, and returns the spacing for each line.";
+const prepared = prepare(text, measure);
+
+for (const line of breakLines(prepared, 320).lines) {
+  console.log(getLineText(prepared, line), line.wordSpacing, line.letterSpacing);
+}
+```
+
+| Line                                        | Word spacing | Letter spacing |
+| ------------------------------------------- | -----------: | -------------: |
+| Browsers set one line at a time, so text-   |      0.59 px |        0.07 px |
+| align: justify leaves some gaps far wider   |      0.84 px |        0.09 px |
+| than others. fast-justify chooses every     |      2.08 px |        0.23 px |
+| break in a paragraph together, as TeX does, |     -0.85 px |       -0.23 px |
+| and returns the spacing for each line.      |         0 px |           0 px |
+
+A negative value tightens a line that's too wide. The last line doesn't stretch.
 
 ## Install
 
@@ -22,16 +50,22 @@ npm install fast-justify
 ```ts
 import { breakLines, getLineText, prepare } from "fast-justify";
 
+const context = document.createElement("canvas").getContext("2d");
+context.font = "17px Lora";
+
 const prepared = prepare(text, (word) => context.measureText(word).width);
 
-for (const line of breakLines(prepared, 620).lines) {
-  getLineText(prepared, line);
-  line.wordSpacing; // CSS word-spacing in px
-  line.letterSpacing; // CSS letter-spacing in px
-}
+paragraph.replaceChildren(
+  ...breakLines(prepared, paragraph.clientWidth).lines.map((line) => {
+    const element = document.createElement("span");
+    element.textContent = getLineText(prepared, line);
+    element.style.cssText = `display: block; white-space: nowrap; word-spacing: ${line.wordSpacing}px; letter-spacing: ${line.letterSpacing}px; margin-left: ${-line.startHang}px`;
+    return element;
+  }),
+);
 ```
 
-Render each line with `white-space: nowrap` in the font you measured. Set `font-variant-ligatures: none` in both places, since browsers drop ligatures once letter spacing isn't zero.
+Render the lines in the font you measured. Set `font-variant-ligatures: none` where you measure and where you render, since browsers drop ligatures once letter spacing isn't zero.
 
 fast-justify sets left-to-right text with spaces between words. It doesn't handle bidirectional text or CJK line breaking.
 
@@ -61,7 +95,7 @@ const measure = (text: string) => {
 const html = `<p style="font: 17px Lora">${renderStatic(prepare(text, measure), 320, 680)}</p>`;
 ```
 
-HarfBuzz reads TrueType and OpenType files, not WOFF2. Prepare a paragraph once for each font and size you show it in.
+The size in `measure` must match the paragraph's CSS. HarfBuzz reads TrueType and OpenType files, not WOFF2. Prepare a paragraph once for each font and size you show it in.
 
 ## API
 
@@ -85,20 +119,22 @@ const styled = prepare(
 
 ```ts
 const layout = breakLines(prepared, 620, { mode: "strict" });
+layout.lines; // the lines, in order
+
 breakLines(prepared, [560, 600, 620]); // one width per line, with the last repeating
 ```
 
-| Option            | Default      | Description                                                       |
-| ----------------- | ------------ | ----------------------------------------------------------------- |
-| `mode`            | `"balanced"` | `"strict"` never stretches spaces past `stretch`                  |
-| `stretch`         | `0.6`        | How far a space may stretch, as a fraction of its width           |
-| `shrink`          | `0.25`       | How far a space may shrink, as a fraction of its width            |
-| `letterSpacing`   | `0.3`        | The largest letter spacing in px                                  |
-| `hangPunctuation` | `1`          | The fraction of trailing punctuation that may hang past the edge  |
-| `hangQuotes`      | `0.3`        | The fraction of an opening quote that may hang past the edge      |
-| `protrusion`      | `1`          | The strength of the margins from `addOpticalMargins`, from 0 to 1 |
-| `lastLineFill`    | `0.33`       | The fraction of the width the last line should fill               |
-| `lineCount`       |              | Set exactly this many lines, or `"ragged"` for as many as `left`  |
+| Option            | Default      | Description                                                                        |
+| ----------------- | ------------ | ---------------------------------------------------------------------------------- |
+| `mode`            | `"balanced"` | `"strict"` never stretches spaces past `stretch`                                   |
+| `stretch`         | `0.6`        | How far a space may stretch, as a fraction of its width                            |
+| `shrink`          | `0.25`       | How far a space may shrink, as a fraction of its width                             |
+| `letterSpacing`   | `0.3`        | The largest letter spacing in px                                                   |
+| `hangPunctuation` | `1`          | The fraction of trailing punctuation that may hang past the edge                   |
+| `hangQuotes`      | `0.3`        | The fraction of an opening quote that may hang past the edge                       |
+| `protrusion`      | `1`          | The strength of the margins from `addOpticalMargins`, from 0 to 1                  |
+| `lastLineFill`    | `0.33`       | The fraction of the width the last line should fill                                |
+| `lineCount`       |              | Set exactly this many lines, or `"ragged"` for as many as `text-align: left` takes |
 
 | Line field      | Description                                                          |
 | --------------- | -------------------------------------------------------------------- |
@@ -112,8 +148,11 @@ breakLines(prepared, [560, 600, 620]); // one width per line, with the last repe
 ### `getLineText`
 
 ```ts
-getLineText(prepared, layout.lines[0]); // the line's text, with its hyphen
+const line = breakLines(prepared, 320).lines[0];
+getLineText(prepared, line); // "Browsers set one line at a time, so text-"
 ```
+
+`getLineText` returns the text a line shows. When `breakLines` hyphenates a word, the text ends with the hyphen.
 
 ### `addHyphenation`
 
@@ -155,9 +194,9 @@ const kerned = addKerning(prepared, (text) => context.measureText(text).width);
 ```ts
 import { renderStatic } from "fast-justify/static";
 
-const html = renderStatic(prepared, 320, 680);
+renderStatic(prepared, 320, 680);
 
-const styledHtml = renderStatic(styled, 320, 680, {
+renderStatic(styled, 320, 680, {
   renderRun: (html, style) => (style === "italic" ? `<em>${html}</em>` : html),
 });
 ```
@@ -193,10 +232,30 @@ Use `compileStatic` to write your own HTML. A band's `lines` is `null` where the
 
 ## Development
 
+The toolchain needs Node 26.
+
 ```sh
 pnpm install
-pnpm dev
 pnpm test
+pnpm dev
+```
+
+`pnpm dev` starts the demo site in `packages/website`. `pnpm test` runs the tests in Node. Run them in Chromium too:
+
+```sh
+pnpm --filter fast-justify test:browser
+```
+
+Render lines in Chromium and compare them with the widths fast-justify predicts, in 22 pinned fonts or in every Google font on Fontsource:
+
+```sh
+pnpm --filter fast-justify conformance
+pnpm --filter fast-justify conformance:catalog
+```
+
+Run the benchmarks before and after you change the engine:
+
+```sh
 pnpm bench
 ```
 
