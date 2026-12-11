@@ -270,14 +270,30 @@ const hasMonotoneFragments = (
   return true;
 };
 
-const hasMonotoneScripts = (
+interface ScriptBounds {
+  isMonotone: boolean;
+  isCapacityMonotone: boolean;
+}
+
+const getScriptBounds = (
   prepared: Prepared,
   graph: BreakGraph,
-  isMonotoneStep: (natural: number, spaces: number, fewest: number, most: number) => boolean,
-) => {
+  space: number,
+  options: Options,
+): ScriptBounds => {
   const scripts = prepared.scripts;
   const breaks = graph.scripts;
-  if (scripts === undefined || breaks === undefined) return true;
+  if (scripts === undefined || breaks === undefined) {
+    return { isMonotone: true, isCapacityMonotone: true };
+  }
+  let isCapacityMonotone = true;
+  const isMonotoneStep = (natural: number, spaces: number, fewest: number, most: number) => {
+    isCapacityMonotone &&= getCapacity(space, spaces, fewest, options) >= 0;
+    return (
+      natural - spaces * space * options.shrink >= most * options.letterSpacing &&
+      isLoosenedWithout(natural, spaces, fewest, space, options)
+    );
+  };
   for (let node = 1; node < graph.lastBreak; node++) {
     const previous = node - 1;
     const strongs = breaks.strongs[node];
@@ -312,7 +328,7 @@ const hasMonotoneScripts = (
         characters + most,
       )
     ) {
-      return false;
+      return { isMonotone: false, isCapacityMonotone: false };
     }
     const fragments = prepared.hyphenation?.[graph.words[node]];
     for (
@@ -331,11 +347,11 @@ const hasMonotoneScripts = (
           added + most,
         )
       ) {
-        return false;
+        return { isMonotone: false, isCapacityMonotone: false };
       }
     }
   }
-  return true;
+  return { isMonotone: true, isCapacityMonotone };
 };
 
 interface Reach {
@@ -681,23 +697,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   fillEndHangs(endHangs, prepared, graph, options);
   const scratch = createLine();
   const maxOpening = getWidestHang(startHangs);
-  const isMonotone =
-    hasMonotoneWidths(prepared, options) &&
-    hasMonotoneFragments(prepared.hyphenation, options) &&
-    hasMonotoneScripts(
-      prepared,
-      graph,
-      (natural, spaces, fewest, most) =>
-        natural - spaces * space * options.shrink >= most * options.letterSpacing &&
-        isLoosenedWithout(natural, spaces, fewest, space, options),
-    );
-  const isCapacityMonotone =
-    isMonotone &&
-    hasMonotoneScripts(
-      prepared,
-      graph,
-      (_natural, spaces, fewest) => getCapacity(space, spaces, fewest, options) >= 0,
-    );
+  const scriptBounds =
+    hasMonotoneWidths(prepared, options) && hasMonotoneFragments(prepared.hyphenation, options)
+      ? getScriptBounds(prepared, graph, space, options)
+      : undefined;
+  const isMonotone = scriptBounds !== undefined && scriptBounds.isMonotone;
+  const isCapacityMonotone = scriptBounds !== undefined && scriptBounds.isCapacityMonotone;
   const reachable = arrays.takeInts();
   const firstLines = arrays.takeInts();
   const lastLines = arrays.takeInts();
