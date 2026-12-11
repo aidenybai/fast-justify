@@ -11,9 +11,7 @@
     "skipLibCheck": true,
     "types": ["node", "vite-plus/client"],
     "paths": {
-      "fast-justify": ["../fast-justify/src/index.ts"],
-      "fast-justify/english": ["../fast-justify/src/english.ts"],
-      "fast-justify/static": ["../fast-justify/src/static.ts"]
+      "fast-justify": ["../fast-justify/src/index.ts"]
     }
   },
   "include": ["src", "vite.config.ts"]

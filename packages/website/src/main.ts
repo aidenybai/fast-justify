@@ -5,7 +5,7 @@ import "@fontsource/nanum-myeongjo/400.css";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-serif-devanagari/400.css";
 import { breakLines, prepare, type Run } from "fast-justify";
-import { getRuns, getWordRuns, languages, type Language, type Segment } from "./languages";
+import { getRuns, getText, getWordRuns, languages, type Language, type Segment } from "./languages";
 import { getFrames, type Frames, type Mode } from "./layout";
 import { getMeasure } from "./measure";
 import {
@@ -13,6 +13,7 @@ import {
   createElement,
   createLayer,
   fadeOut,
+  getTranslate,
   setWords,
   showFrame,
   type Layer,
@@ -55,7 +56,6 @@ interface Page {
   select: HTMLSelectElement;
   tabs: TabView[];
   mode: Mode;
-  language: Language;
   paragraph: Paragraph;
   layout: Layout;
   width: number;
@@ -103,12 +103,7 @@ const waitForStyleSheets = () =>
   );
 
 const loadFont = (language: Language) =>
-  document.fonts.load(
-    `1em ${language.family}`,
-    getRuns(language, "0")
-      .map((run) => run.text)
-      .join(""),
-  );
+  document.fonts.load(`1em ${language.family}`, getText(getRuns(language, "0")));
 
 const createParagraph = (stage: HTMLElement, language: Language): Paragraph => {
   const layer = createLayer(stage, language);
@@ -152,7 +147,7 @@ const setText = (element: HTMLElement, language: Language, runs: readonly Run<Se
   element.lang = language.id;
   element.dir = language.direction;
   element.replaceChildren();
-  for (const run of runs) appendRun(element, run, true);
+  for (const run of runs) appendRun(element, run, { isFocusable: true });
 };
 
 const showNotes = (page: Page) => {
@@ -166,7 +161,7 @@ const showNotes = (page: Page) => {
 const showMode = (page: Page, motion: Motion) => {
   const frame = page.layout.frames[page.mode];
   const placement = frame.placements[page.layout.languageWord];
-  page.select.style.transform = `translate(${placement.x}px, ${placement.y}px)`;
+  page.select.style.transform = getTranslate(placement.x, placement.y);
   page.select.style.width = `${placement.width}px`;
   page.select.style.height = `${page.paragraph.lineHeight}px`;
   showFrame(page.paragraph.layer, frame, motion);
@@ -204,9 +199,8 @@ const play = (page: Page, tabIndex: number) => {
 };
 
 const changeLanguage = async (page: Page, language: Language) => {
-  page.language = language;
   await loadFont(language);
-  if (page.language !== language) return;
+  if (languages[page.select.selectedIndex] !== language) return;
   fadeOut(page.paragraph.layer.element);
   page.stage.dir = language.direction;
   page.paragraph = createParagraph(page.stage, language);
@@ -306,7 +300,6 @@ const start = async (app: HTMLElement) => {
     select,
     tabs,
     mode: TABS[0].mode,
-    language,
     paragraph,
     layout: getLayout(paragraph, width),
     width,

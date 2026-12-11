@@ -38,7 +38,6 @@ export interface Frames {
 export type Mode = keyof Frames;
 
 interface Geometry {
-  prepared: Prepared;
   width: number;
   lineHeight: number;
   isRtl: boolean;
@@ -62,7 +61,7 @@ const getSpaceDelta = (prepared: Prepared, firstWord: number, lastWord: number) 
     ? 0
     : prepared.spaceDeltas[lastWord] - prepared.spaceDeltas[firstWord];
 
-const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean) => {
+const getGreedyLines = (prepared: Prepared, width: number) => {
   const lines: SetLine[] = [];
   let start = 0;
   while (start < prepared.words.length) {
@@ -88,7 +87,7 @@ const getGreedyLines = (prepared: Prepared, width: number, isJustified: boolean)
     lines.push({
       start,
       end,
-      wordSpacing: isJustified && !isLast && spaces > 0 ? (width - natural) / spaces : 0,
+      wordSpacing: !isLast && spaces > 0 ? (width - natural) / spaces : 0,
       letterSpacing: 0,
       startHang: 0,
     });
@@ -179,9 +178,13 @@ export const getFrames = (
   lineHeight: number,
   isRtl: boolean,
 ): Frames => {
-  const geometry = { prepared, width, lineHeight, isRtl };
-  const ragged = getSetting(prepared, getGreedyLines(prepared, width, false));
-  const justified = getSetting(prepared, getGreedyLines(prepared, width, true));
+  const geometry = { width, lineHeight, isRtl };
+  const greedyLines = getGreedyLines(prepared, width);
+  const ragged = getSetting(
+    prepared,
+    greedyLines.map((line) => ({ ...line, wordSpacing: 0 })),
+  );
+  const justified = getSetting(prepared, greedyLines);
   const fitted = getSetting(prepared, fittedLines);
   const justifiedMarks = getJustifiedMarks(geometry, justified);
   return {

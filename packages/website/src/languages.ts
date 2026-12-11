@@ -31,7 +31,7 @@ export interface Language {
 
 const GARAMOND = '"EB Garamond Variable"';
 
-// Chromium applies no letter-spacing to Arabic letters.
+// Firefox letter-spaces digits between Arabic words, which Chromium leaves unspaced.
 const ARABIC_SCRIPT = { letterSpacing: 0 } satisfies Partial<Options>;
 // Chromium letter-spaces each base letter with its marks, not each Intl.Segmenter grapheme.
 const CLUSTER_SPACED = { letterSpacing: 0 } satisfies Partial<Options>;
@@ -137,8 +137,10 @@ export const getRuns = (language: Language, figures: string) =>
     return { text: part.kind === "language" ? language.nameInText : figures, style: part };
   });
 
+export const getText = (runs: readonly Run<Segment>[]) => runs.map((run) => run.text).join("");
+
 export const getWordRuns = (runs: readonly Run<Segment>[], words: readonly string[]) => {
-  const text = runs.map((run) => run.text).join("");
+  const text = getText(runs);
   let wordEnd = 0;
   return words.map((word) => {
     const wordStart = text.indexOf(word, wordEnd);
