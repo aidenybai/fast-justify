@@ -1,5 +1,12 @@
 # fast-justify
 
+## 0.0.4
+
+### Patch Changes
+
+- fbc387f: `prepare` classifies each grapheme once, so Arabic text prepares in about half the instructions it took in 0.0.3. `breakLines` no longer tests every word that starts outside the Latin range for a leading mark, so Arabic, Greek and Cyrillic paragraphs solve about 14% faster. `compileStatic` reuses one letter classifier for every line it counts.
+- 647eb3e: `renderStatic` hides the lines for other widths with an inline `display:none` instead of the `hidden` attribute. CSS resets such as Tailwind's preflight set `[hidden]` to `display: none !important` in a cascade layer, which kept every set of lines hidden and left the paragraph empty.
+
 ## 0.0.3
 
 ### Patch Changes
