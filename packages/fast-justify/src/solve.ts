@@ -690,7 +690,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const endSpaces = graph.endSpaces;
   const scriptBreaks = graph.scripts;
   const space = prepared.space;
-  const arrays = createArrays(lastBreak + 1, 4, 3, 0);
+  const arrays = createArrays(lastBreak + 1, 4, 4, 0);
   const startHangs = arrays.takeFloats();
   const endHangs = arrays.takeFloats();
   fillStartHangs(startHangs, prepared, graph, options);
@@ -708,6 +708,8 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const lastLines = arrays.takeInts();
   const cheapest = arrays.takeFloats();
   const cheapestAfter = arrays.takeFloats();
+  const layoutEnds = arrays.takeInts();
+  let layoutLineCount = 0;
   const fitCandidate = (
     start: number,
     end: number,
@@ -733,6 +735,32 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     if (offsets[start] + offsets[end] > 0) line.demerits += getHyphenPenalty(graph, start, end);
     return line;
   };
+  const getLayoutCost = (width: number, pass: Pass) => {
+    let cost = 0;
+    let fitness = 1;
+    let start = 0;
+    for (let index = layoutLineCount - 1; index >= 0; index--) {
+      const end = layoutEnds[index];
+      const line = fitCandidate(
+        start,
+        end,
+        width,
+        getNatural(prepared, graph, start, end),
+        countCharacters(prepared, graph, start, end),
+        pass !== "fit",
+      );
+      if (line.demerits === Infinity || (pass === "emergency" && line.residual < -0.01)) {
+        return Infinity;
+      }
+      cost =
+        cost +
+        line.demerits +
+        (start > 0 && Math.abs(fitness - line.fitness) > 1 ? ADJACENT_PENALTY : 0);
+      fitness = line.fitness;
+      start = end;
+    }
+    return cost;
+  };
   return (widths: readonly number[]): Layout => {
     const search = createSearch(
       widths,
@@ -756,6 +784,10 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       const isRejecting = !isEmergency && options.mode === "balanced";
       const isRejectingOverflow = isRejecting || pass === "emergency";
       reach.isRejecting = isRejectingOverflow;
+      const costBound =
+        lineCount === 1 && layoutLineCount > 0
+          ? getLayoutCost(widths[0], pass) * (1 + DOMINANCE_MARGIN)
+          : Infinity;
       resetSearch(search);
       let candidates = 0;
       let reachableCount = 1;
@@ -940,9 +972,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
             lastLines[end] = lastLine;
             reachable[reachableCount++] = end;
           }
-        } else if (hasFiniteCost(costs, end * stateCount, stateCount)) {
-          if (isBoundingLoose) cheapest[end] = getCheapestCost(costs, end * stateCount);
-          reachable[reachableCount++] = end;
+        } else {
+          const endCost = getCheapestCost(costs, end * stateCount);
+          if (endCost < Infinity && endCost <= costBound) {
+            if (isBoundingLoose) cheapest[end] = endCost;
+            reachable[reachableCount++] = end;
+          }
         }
       }
       search.candidates += candidates;
@@ -952,7 +987,9 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     if (isEmergency && !runPass("emergency") && !runPass("overflow")) {
       throw new InvalidInputError("Measurements are too large to score");
     }
+    layoutLineCount = 0;
     return traceLayout(search, lastBreak, (start, end, width) => {
+      layoutEnds[layoutLineCount++] = end;
       const line = fitCandidate(
         start,
         end,

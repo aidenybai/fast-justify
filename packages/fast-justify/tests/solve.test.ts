@@ -11,6 +11,7 @@ import {
   type Prepared,
 } from "../src/index";
 import { createLineCounter } from "../src/letters";
+import { createSolver } from "../src/solve";
 import { createRandom, measure } from "./fixtures/measure";
 
 const countLetters = createLineCounter();
@@ -465,6 +466,41 @@ describe("fast-justify's layout contract", () => {
         getExhaustiveCost(prepared, width, options),
         5,
       );
+    }
+  });
+
+  it("keeps the exhaustive optimum when one solver sets a paragraph at width after width", () => {
+    const random = createRandom(29);
+    for (let caseIndex = 0; caseIndex < 80; caseIndex++) {
+      const text = Array.from(
+        { length: 2 + Math.floor(random() * 8) },
+        () =>
+          (random() < 0.15 ? "“" : "") +
+          "w".repeat(1 + Math.floor(random() * (random() < 0.3 ? 30 : 12))) +
+          ["", "", ".", ","][Math.floor(random() * 4)],
+      ).join(" ");
+      const prepared = prepare(text, measure);
+      const options: Options = {
+        ...defaultOptions,
+        mode: caseIndex % 2 ? "strict" : "balanced",
+        stretch: random() * 2,
+        shrink: random(),
+        letterSpacing: caseIndex % 10 === 0 ? 10 : random(),
+        hangQuotes: random(),
+        hangPunctuation: random(),
+        lastLineFill: random(),
+      };
+      const solveAt = createSolver(prepared, options);
+      const step = (random() < 0.5 ? -1 : 1) * (0.5 + random() * 8);
+      let width = 20 + Math.floor(random() * 260);
+      for (let solveIndex = 0; solveIndex < 12; solveIndex++) {
+        const widths = solveIndex % 5 === 4 ? [width, 20 + Math.floor(random() * 260)] : [width];
+        expect(solveAt(widths).demerits, `case ${caseIndex}, width ${widths}`).toBeCloseTo(
+          getExhaustiveCost(prepared, widths, options),
+          5,
+        );
+        width = solveIndex % 4 === 3 ? 20 + Math.floor(random() * 260) : Math.max(10, width + step);
+      }
     }
   });
 
