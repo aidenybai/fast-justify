@@ -199,7 +199,7 @@ it("adds an unbreakable run's edges to every piece that holds it", () => {
   expect(fragments?.hyphenWidths[2]).toBe(16 + 40 + 8);
 });
 
-it("rejects unbreakable run edges that aren't finite and nonnegative, or that sit on a space", () => {
+it("rejects run edges that aren't finite and nonnegative, sit on a space, or sit on a text run", () => {
   const invalidRuns: Run<Style>[] = [
     { kind: "unbreakable", text: "x", startEdge: -1 },
     { kind: "unbreakable", text: "x", endEdge: Number.NaN },
@@ -210,6 +210,9 @@ it("rejects unbreakable run edges that aren't finite and nonnegative, or that si
   for (const run of invalidRuns) {
     expect(() => prepare([run], measure)).toThrow(InvalidInputError);
   }
+  // @ts-expect-error Only an unbreakable run can have edges.
+  const textRun: Run<Style> = { text: "x", startEdge: 2 };
+  expect(() => prepare([textRun], measure)).toThrow(InvalidInputError);
   expect(
     prepare([{ kind: "unbreakable", text: " x ", startEdge: 0, endEdge: 0 }], measure).words,
   ).toEqual(["x"]);

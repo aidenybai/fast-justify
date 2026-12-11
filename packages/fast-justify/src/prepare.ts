@@ -59,6 +59,8 @@ export interface TextRun<Style = unknown> {
   kind?: "text";
   text: string;
   style?: Style;
+  startEdge?: never;
+  endEdge?: never;
 }
 
 /** A run that lines never break inside, such as inline code. Single spaces separate its words. */
@@ -205,7 +207,13 @@ const createSourceMeasure = <Style>(
     const runStart = runEnd;
     runEnd += run.text.length;
     runEnds[runIndex] = runEnd;
-    if (joinedRuns === undefined || edges === undefined || run.kind !== "unbreakable") continue;
+    if (run.kind !== "unbreakable") {
+      if (run.startEdge !== undefined || run.endEdge !== undefined) {
+        throw new InvalidInputError("Only an unbreakable run can have edges");
+      }
+      continue;
+    }
+    if (joinedRuns === undefined || edges === undefined) continue;
     const startEdge = run.startEdge ?? 0;
     const endEdge = run.endEdge ?? 0;
     if (!isFiniteNonnegative(startEdge) || !isFiniteNonnegative(endEdge)) {
