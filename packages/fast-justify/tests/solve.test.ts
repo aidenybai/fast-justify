@@ -639,6 +639,19 @@ describe("fast-justify's layout contract", () => {
     }
   });
 
+  it("keeps the search small when a long narrow paragraph keeps its ragged line count", () => {
+    const random = createRandom(5);
+    const text = Array.from({ length: 300 }, () => "w".repeat(1 + Math.floor(random() * 10))).join(
+      " ",
+    );
+    const layout = breakLines(prepare(text, measure), 120, {
+      mode: "strict",
+      lineCount: "ragged",
+    });
+    expect(layout.lines).toHaveLength(141);
+    expect(layout.candidates).toBeLessThan(20000);
+  });
+
   it("keeps a paragraph's ragged line count, reporting spacing for the width it renders at", () => {
     const text =
       "Justice picks every break in a paragraph together, so a justified paragraph can need fewer lines than the same text set ragged, which moves everything below it on the page.";
