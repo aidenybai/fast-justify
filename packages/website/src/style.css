@@ -3,7 +3,6 @@
   --muted: #868686;
   --red: #e5484d;
   --green: #2f9e66;
-  --serif: "EB Garamond Variable", serif;
   --sans: Inter, system-ui, sans-serif;
   --hand: Caveat, cursive;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -93,7 +92,6 @@ main {
 }
 .stage {
   position: relative;
-  font-family: var(--serif);
   font-size: 22px;
   line-height: 30px;
 }

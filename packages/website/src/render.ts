@@ -1,5 +1,5 @@
 import type { Run } from "fast-justify";
-import type { Language, Segment } from "./languages";
+import { getText, type Language, type Segment } from "./languages";
 import type { Frame, Mark, Placement } from "./layout";
 
 export type Motion = "instant" | "morph" | "enter";
@@ -16,6 +16,10 @@ export interface Layer {
   words: HTMLElement[];
   marks: Map<number, MarkView>;
   guides: MarkView[];
+}
+
+interface AppendOptions {
+  isFocusable: boolean;
 }
 
 interface Snapshot {
@@ -36,7 +40,7 @@ const MARK_INSET = 0.75;
 const MARK_DELAY_AFTER_MORPH = 420;
 const MARK_DELAY_AFTER_ENTER = 460;
 const GUIDE_DELAY_AFTER_ENTER = 160;
-const GUIDE_CLASSES = ["mark guide guide-start", "mark guide guide-end"];
+const GUIDE_CLASSES = ["mark guide", "mark guide guide-end"];
 
 export const createElement = <Tag extends keyof HTMLElementTagNameMap>(
   tag: Tag,
@@ -49,9 +53,7 @@ export const createElement = <Tag extends keyof HTMLElementTagNameMap>(
   return element;
 };
 
-const isReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-export const appendRun = (parent: HTMLElement, run: Run<Segment>, isFocusable: boolean) => {
+export const appendRun = (parent: HTMLElement, run: Run<Segment>, options: AppendOptions) => {
   if (run.style === undefined) {
     parent.append(run.text);
     return;
@@ -64,7 +66,7 @@ export const appendRun = (parent: HTMLElement, run: Run<Segment>, isFocusable: b
   }
   const link = createElement("a", undefined, run.text);
   link.href = run.style.href;
-  if (!isFocusable) link.tabIndex = -1;
+  if (!options.isFocusable) link.tabIndex = -1;
   parent.append(link);
 };
 
@@ -76,7 +78,7 @@ export const fadeOut = (element: HTMLElement) => {
   animation.onfinish = () => element.remove();
 };
 
-const getTranslate = (x: number, y: number) => `translate(${x}px, ${y}px)`;
+export const getTranslate = (x: number, y: number) => `translate(${x}px, ${y}px)`;
 
 const setTransforms = (
   elements: HTMLElement[],
@@ -110,9 +112,9 @@ export const setWords = (layer: Layer, words: readonly Run<Segment>[][]) => {
   }
   for (const [index, runs] of words.entries()) {
     const element = layer.words[index];
-    if (element.textContent === runs.map((run) => run.text).join("")) continue;
+    if (element.textContent === getText(runs)) continue;
     element.replaceChildren();
-    for (const run of runs) appendRun(element, run, false);
+    for (const run of runs) appendRun(element, run, { isFocusable: false });
   }
 };
 
@@ -231,7 +233,7 @@ const getEnterKeyframes = (placement: Placement, isReduced: boolean) =>
       ];
 
 export const showFrame = (layer: Layer, frame: Frame, motion: Motion) => {
-  const isReduced = isReducedMotion();
+  const isReduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const isMorphing = motion === "morph" && !isReduced;
   const shift = layer.element.dir === "rtl" ? -WRAP_SHIFT : WRAP_SHIFT;
   const snapshots = isMorphing ? layer.words.map(getSnapshot) : [];

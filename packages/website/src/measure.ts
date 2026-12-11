@@ -7,7 +7,7 @@ export const getMeasure = (host: HTMLElement, runs: readonly Run<Segment>[]) => 
   const measureRuns = (pieces: readonly Run<Segment>[]) => {
     const probes = pieces.map((piece) => {
       const probe = createElement("span", "probe");
-      appendRun(probe, piece, false);
+      appendRun(probe, piece, { isFocusable: false });
       return probe;
     });
     host.append(...probes);

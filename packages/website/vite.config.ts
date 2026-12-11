@@ -30,7 +30,7 @@ The engine takes measured word widths and returns line breaks with word spacing,
   ]);
 };
 
-const documents = (): Plugin => ({
+const serveDocuments = (): Plugin => ({
   name: "fast-justify:documents",
   configureServer: (server) => {
     server.middlewares.use((request, response, next) => {
@@ -47,16 +47,14 @@ const documents = (): Plugin => ({
   },
 });
 
-const getLibraryPath = (path: string) =>
-  fileURLToPath(new URL(`../fast-justify/src/${path}`, import.meta.url));
-
 export default defineConfig({
-  plugins: [documents()],
+  plugins: [serveDocuments()],
   resolve: {
     alias: [
-      { find: /^fast-justify$/, replacement: getLibraryPath("index.ts") },
-      { find: /^fast-justify\/english$/, replacement: getLibraryPath("english.ts") },
-      { find: /^fast-justify\/static$/, replacement: getLibraryPath("static.ts") },
+      {
+        find: /^fast-justify$/,
+        replacement: fileURLToPath(new URL("../fast-justify/src/index.ts", import.meta.url)),
+      },
     ],
   },
   build: {
