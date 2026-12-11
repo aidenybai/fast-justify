@@ -401,6 +401,9 @@ export const addHyphenation = <Style>(
   hyphenate: (word: string, index: number) => readonly string[],
   measure: (text: string, style: Style | undefined) => number,
 ): Prepared<Style> => {
+  if (prepared.startProtrusions !== undefined) {
+    throw new InvalidInputError("Add hyphenation before optical margins");
+  }
   const letterCounter = createLetterCounter(prepared.words);
   const runs = prepared.runs;
   const starts = prepared.starts;

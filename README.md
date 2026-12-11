@@ -207,7 +207,7 @@ const withMargins = addOpticalMargins(prepared, (text) => ({
 }));
 ```
 
-`measure` returns how far the first and last letters of a text may hang past the edges, in px. `addOpticalMargins` calls it on words, word endings and the hyphen.
+`measure` returns how far the first and last letters of a text may hang past the edges, in px. `addOpticalMargins` calls it on words, word endings and the hyphen. Call it after `addHyphenation`, which throws if the paragraph already has optical margins.
 
 ### `addKerning`
 

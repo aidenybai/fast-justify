@@ -3,6 +3,7 @@ import {
   addHyphenation,
   addOpticalMargins,
   getLineText,
+  InvalidInputError,
   prepare,
   breakLines,
   type Layout,
@@ -35,6 +36,11 @@ it("combines measured margins with punctuation and can disable only the optical 
   expect([off.startHang, off.endHang]).toEqual([0, 8]);
   const half = breakLines(prepared, 100, { protrusion: 0.5, hangPunctuation: 0 }).lines[0];
   expect([half.startHang, half.endHang]).toEqual([1, 1.5]);
+});
+
+it("rejects hyphenation after optical margins, whose new breaks would have none", () => {
+  const prepared = addOpticalMargins(prepare("Tomato soup", measure), () => ({ start: 1, end: 2 }));
+  expect(() => addHyphenation(prepared, (word) => [word], measure)).toThrow(InvalidInputError);
 });
 
 it("measures continuation and hyphen edges once, without dropping original word measurements", () => {
