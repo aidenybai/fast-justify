@@ -69,6 +69,90 @@ Render the lines in the font you measured. Set `font-variant-ligatures: none` wh
 
 fast-justify sets left-to-right text with spaces between words. It doesn't handle bidirectional text or CJK line breaking.
 
+### Drop caps
+
+A floated initial takes room from the lines beside it, so pass `breakLines` one width per line. Prepare the text without the initial, so its width doesn't count in the first word. Hyphenate the first word with its initial, so it breaks where the whole word does:
+
+```ts
+import { addHyphenation, breakLines, getLineText, prepare } from "fast-justify";
+import { hyphenate } from "fast-justify/english";
+
+const initial = new Intl.Segmenter().segment(text).containing(0).segment;
+const rest = text.slice(initial.length);
+
+const prepared = addHyphenation(
+  prepare(rest, measure),
+  (word, index) => {
+    if (index > 0 || /^\s/u.test(rest)) return hyphenate(word);
+    const [first, ...others] = hyphenate(initial + word);
+    return [first.slice(initial.length), ...others];
+  },
+  measure,
+);
+```
+
+Float the initial in an element of its own. Its size can change at a breakpoint:
+
+```css
+.initial {
+  float: left;
+  font-size: 3em;
+  line-height: 1;
+  margin-right: 0.1em;
+  letter-spacing: 0;
+}
+
+@media (min-width: 48rem) {
+  .initial {
+    font-size: 5.7em;
+    line-height: 0.8;
+  }
+}
+```
+
+The initial sits inside the first line, so copying the paragraph keeps the first word whole. `letter-spacing: 0` keeps the initial the same width whatever spacing that line gets.
+
+To find each line's width, fill the paragraph with the initial and one empty probe per line. Each probe starts where its line's text would. The last probe sits below the initial, at the start of a full line:
+
+```ts
+const capital = document.createElement("span");
+capital.className = "initial";
+capital.textContent = initial;
+
+const getWidths = () => {
+  const probes = Array.from({ length: 8 }, () => document.createElement("span"));
+  for (const probe of probes) probe.style.display = "inline-block";
+  paragraph.replaceChildren(
+    capital,
+    ...probes.flatMap((probe) => [probe, document.createElement("br")]),
+  );
+  const start = probes[probes.length - 1].getBoundingClientRect().left;
+  return probes.map(
+    (probe) => paragraph.clientWidth - (probe.getBoundingClientRect().left - start),
+  );
+};
+
+const setParagraph = () => {
+  paragraph.replaceChildren(
+    ...breakLines(prepared, getWidths()).lines.map((line, index) => {
+      const element = document.createElement("span");
+      if (index === 0) element.append(capital);
+      element.append(getLineText(prepared, line));
+      element.style.cssText = `display: block; white-space: nowrap; word-spacing: ${line.wordSpacing}px; letter-spacing: ${line.letterSpacing}px; margin-left: ${-line.startHang}px`;
+      return element;
+    }),
+  );
+};
+
+const observer = new ResizeObserver(() => requestAnimationFrame(setParagraph));
+observer.observe(paragraph);
+observer.observe(capital);
+```
+
+The observer sets the paragraph again when the column or the initial changes size, such as at the breakpoint above. It waits for the next frame, so the paragraph's new height doesn't make the observer report a loop. Add probes if your initial spans more than 7 lines.
+
+Float a real element, not `::first-letter`. When each line is its own block, Firefox wraps only the first line around a floated `::first-letter`. Don't use `initial-letter` either. In Chromium it narrows only the lines in the block that holds it, which is the first line when each line is its own block. Firefox doesn't support it. `renderStatic` sets every line at the paragraph's full width, so use `breakLines` in the browser for a paragraph with a drop cap.
+
 ### On the server
 
 `renderStatic` sets a paragraph at every width in a range and returns HTML that fits each line with CSS, with no script. Measure the words with a shaping library such as [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs), which shapes text the way Chromium does:
