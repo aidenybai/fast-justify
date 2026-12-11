@@ -15,6 +15,7 @@
   box-sizing: border-box;
 }
 html {
+  overflow-x: clip;
   background: #fff;
 }
 body {
@@ -40,7 +41,7 @@ a {
 main {
   display: grid;
   gap: 28px;
-  width: min(448px, 100% - 48px);
+  width: min(var(--column, 448px), 100% - 48px);
   margin: 0 auto;
   padding: 80px 0 160px;
 }
@@ -202,6 +203,29 @@ main {
   --rule-y: 0px;
   color: var(--guide);
   rotate: 90deg;
+}
+.stage:has(.resize-handle:hover) .guide,
+.stage.is-resizing .guide {
+  --guide: var(--muted);
+}
+.resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 24px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.resize-left {
+  left: -12px;
+}
+.resize-right {
+  right: -12px;
+}
+body:has(.is-resizing) {
+  cursor: ew-resize;
+  user-select: none;
 }
 .guide .mark-line::before {
   content: none;

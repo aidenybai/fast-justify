@@ -69,6 +69,7 @@ const TABS = [
 ] satisfies Tab[];
 
 const DWELL_MILLISECONDS = 2600;
+const MIN_COLUMN_WIDTH = 160;
 const WARM_UP_RUNS = 8;
 const SAMPLE_MILLISECONDS = 2;
 const FIGURES = {
@@ -248,6 +249,35 @@ const listenForFocus = (page: Page) => {
   page.text.addEventListener("focusout", (event) => setFocused(event.target, false));
 };
 
+const listenForResize = (page: Page, app: HTMLElement) => {
+  for (const side of ["left", "right"]) {
+    const direction = side === "left" ? -1 : 1;
+    const handle = createElement("span", `resize-handle resize-${side}`);
+    page.stage.append(handle);
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      const startX = event.clientX;
+      const startWidth = page.width;
+      const resize = (moveEvent: PointerEvent) => {
+        const width = startWidth + 2 * direction * (moveEvent.clientX - startX);
+        app.style.setProperty("--column", `${Math.max(MIN_COLUMN_WIDTH, width)}px`);
+      };
+      page.stage.classList.add("is-resizing");
+      handle.addEventListener("pointermove", resize);
+      handle.addEventListener(
+        "lostpointercapture",
+        () => {
+          handle.removeEventListener("pointermove", resize);
+          page.stage.classList.remove("is-resizing");
+        },
+        { once: true },
+      );
+    });
+  }
+};
+
 const start = async (app: HTMLElement) => {
   const language = languages[0];
   const stage = createElement("div", "stage");
@@ -295,6 +325,7 @@ const start = async (app: HTMLElement) => {
     });
   }
   listenForFocus(page);
+  listenForResize(page, app);
   new ResizeObserver((entries) => {
     const nextWidth = entries[0].contentRect.width;
     if (nextWidth === page.width) return;
