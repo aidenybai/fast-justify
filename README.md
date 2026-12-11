@@ -35,6 +35,34 @@ Render each line with `white-space: nowrap` in the font you measured. Set `font-
 
 fast-justify sets left-to-right text with spaces between words. It doesn't handle bidirectional text or CJK line breaking.
 
+### On the server
+
+`renderStatic` sets a paragraph at every width in a range and returns HTML that fits each line with CSS, with no script. Measure the words with a shaping library such as [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs), which shapes text the way Chromium does:
+
+```ts
+import { readFileSync } from "node:fs";
+import { Blob, Buffer, Face, Feature, Font, shape } from "harfbuzzjs";
+import { prepare } from "fast-justify";
+import { renderStatic } from "fast-justify/static";
+
+const font = new Font(new Face(new Blob(readFileSync("Lora-Regular.ttf"))));
+const noLigatures = ["liga", "clig", "calt", "dlig", "hlig"].map((tag) => new Feature(tag, 0));
+
+const measure = (text: string) => {
+  const buffer = new Buffer();
+  buffer.addText(text);
+  buffer.guessSegmentProperties();
+  shape(font, buffer, noLigatures);
+  let advance = 0;
+  for (const position of buffer.getGlyphPositions()) advance += position.xAdvance;
+  return (advance * 17) / font.face.upem;
+};
+
+const html = `<p style="font: 17px Lora">${renderStatic(prepare(text, measure), 320, 680)}</p>`;
+```
+
+HarfBuzz reads TrueType and OpenType files, not WOFF2. Prepare a paragraph once for each font and size you show it in.
+
 ## API
 
 ### `prepare`
@@ -121,6 +149,26 @@ const kerned = addKerning(prepared, (text) => context.measureText(text).width);
 ```
 
 `addKerning` measures the kerning across each space. Use it when you render each line as one run of text.
+
+### `renderStatic`
+
+```ts
+import { renderStatic } from "fast-justify/static";
+
+const html = renderStatic(prepared, 320, 680);
+
+const styledHtml = renderStatic(styled, 320, 680, {
+  renderRun: (html, style) => (style === "italic" ? `<em>${html}</em>` : html),
+});
+```
+
+| Option      | Description                                                        |
+| ----------- | ------------------------------------------------------------------ |
+| `step`      | The distance in px between the widths it sets. Defaults to 1       |
+| `policy`    | The options for `breakLines`                                       |
+| `renderRun` | Wraps the escaped text of a run in its markup. Styled runs need it |
+
+Put the HTML inside the paragraph's element, in the font you measured. Below `min`, above `max` and where the paragraph can't fit, the text wraps with `text-align: justify`. Browsers without CSS `@scope` wrap it as plain text.
 
 ### `compileStatic`
 

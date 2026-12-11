@@ -1,6 +1,13 @@
 import { expect, it } from "vite-plus/test";
-import { addHyphenation, addOpticalMargins, getLineText, prepare, breakLines } from "../src/index";
-import { compileStatic } from "../src/static";
+import {
+  addHyphenation,
+  addOpticalMargins,
+  getLineText,
+  InvalidInputError,
+  prepare,
+  breakLines,
+} from "../src/index";
+import { compileStatic, renderStatic } from "../src/static";
 import { measure } from "./fixtures/measure";
 
 const prepared = addOpticalMargins(
@@ -46,4 +53,24 @@ it("retains native fallback for unfit text and validates sampled ranges", () => 
     expect(() => compileStatic(prepared, range[0], range[1], range[2])).toThrow(RangeError);
   }
   expect(() => compileStatic(prepared, 90, 100, 1, { shrink: 2 })).toThrow(RangeError);
+});
+
+it("escapes text, wraps styled runs in their markup, and rejects runs it can't render", () => {
+  const plain = renderStatic(
+    prepare("Use <b> & </b> for bold text in your markup.", measure),
+    60,
+    200,
+  );
+  expect(plain).toContain("&lt;b&gt; &amp; &lt;/b&gt;");
+  expect(plain).not.toContain("<b>");
+  const styled = prepare(
+    [{ text: "Bold <words> ", style: "b" }, { text: "and plain words" }],
+    measure,
+  );
+  const html = renderStatic(styled, 60, 200, {
+    renderRun: (text, style) => (style === undefined ? text : `<${style}>${text}</${style}>`),
+  });
+  expect(html).toContain("<b>Bold &lt;words&gt; </b>and plain words");
+  expect(() => renderStatic(styled, 60, 200)).toThrow(InvalidInputError);
+  expect(() => renderStatic(prepared, 200, 100)).toThrow(InvalidInputError);
 });

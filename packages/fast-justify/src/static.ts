@@ -21,7 +21,7 @@ export interface StaticBand {
 const formatNumber = (value: number) => String(Number(value.toFixed(10)));
 const formatCoefficient = (value: number) => String(Number(value.toFixed(7)));
 
-/** CSS custom properties to declare once on the paragraph. */
+/** CSS custom properties to declare once in a rule that matches every line. */
 export const getStaticSpacing = (
   prepared: Prepared,
   policy: Partial<Options> = {},
@@ -128,4 +128,73 @@ export const compileStatic = (
     previousLines = lines;
   }
   return bands;
+};
+
+const formatStyle = (properties: Record<string, string>) =>
+  Object.entries(properties)
+    .map((entry) => `${entry[0]}:${entry[1]}`)
+    .join(";");
+
+const escapeText = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+export interface RenderOptions<Style> {
+  /** Pixels between the widths that `compileStatic` solves at. */
+  step?: number;
+  /** The options for `breakLines`. */
+  policy?: Partial<Options>;
+  /** Wraps the escaped text of a run in the run's markup. A paragraph with styled runs needs it. */
+  renderRun?: (html: string, style: Style | undefined) => string;
+}
+
+/** HTML for inside the paragraph's element, which sets its lines at every width from `min` to `max` with CSS and no script. */
+export const renderStatic = <Style>(
+  prepared: Prepared<Style>,
+  min: number,
+  max: number,
+  options: RenderOptions<Style> = {},
+): string => {
+  const runs = prepared.runs;
+  const starts = prepared.starts;
+  if (runs === undefined || starts === undefined) {
+    throw new InvalidInputError("renderStatic needs the source text that prepare records");
+  }
+  const renderRun = options.renderRun;
+  if (renderRun === undefined && runs.some((run) => run.style !== undefined)) {
+    throw new InvalidInputError("Styled runs need renderRun");
+  }
+  const renderSource = (start: number, end: number) => {
+    let html = "";
+    let runStart = 0;
+    for (const run of runs) {
+      const runEnd = runStart + run.text.length;
+      if (start < runEnd && end > runStart) {
+        const text = escapeText(
+          run.text.slice(Math.max(start, runStart) - runStart, Math.min(end, runEnd) - runStart),
+        );
+        html += renderRun === undefined ? text : renderRun(text, run.style);
+      }
+      runStart = runEnd;
+    }
+    return html;
+  };
+  let rules = "";
+  let bands = "";
+  let bandCount = 0;
+  for (const band of compileStatic(prepared, min, max, options.step, options.policy)) {
+    if (band.lines === null) continue;
+    bandCount++;
+    rules += `@container (width>=${formatNumber(band.min)}px) and (width<${formatNumber(band.max)}px){:scope>span:nth-of-type(${bandCount}){display:block}:scope>span:last-child{display:none}}`;
+    bands += "<span hidden>";
+    for (const staticLine of band.lines) {
+      const line = staticLine.line;
+      const lastWord = line.end - 1;
+      bands += `<span${line.isHyphenated ? " data-hyphen" : ""} style="${formatStyle(staticLine.properties)}">${renderSource(
+        starts[line.start] + (line.startOffset ?? 0),
+        starts[lastWord] + (line.endOffset ?? prepared.words[lastWord].length),
+      )}</span>`;
+    }
+    bands += "</span>";
+  }
+  return `<style>@scope{:scope{container-type:inline-size}:scope>span:last-child{display:block;text-align:justify}:scope>[hidden]>span{${formatStyle(getStaticSpacing(prepared, options.policy))};display:block;white-space:nowrap;font-kerning:normal;font-variant-ligatures:none;letter-spacing:var(--j-t);word-spacing:var(--j-s);margin-left:var(--j-left)}:scope>[hidden]>[data-hyphen]::after{content:"-"}${rules}}</style>${bands}<span>${renderSource(0, Infinity)}</span>`;
 };

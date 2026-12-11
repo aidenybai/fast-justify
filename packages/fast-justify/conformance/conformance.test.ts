@@ -3,6 +3,7 @@ import { commands } from "vite-plus/test/browser";
 import { corpora } from "../bench/corpora";
 import { hyphenate } from "../src/english";
 import { addHyphenation, addKerning, prepare, breakLines } from "../src/index";
+import { compileStatic, renderStatic } from "../src/static";
 import { getCatalogFonts, pinnedFonts, type Font } from "./fonts";
 import { createHost, getMeasure, getRows, type Case } from "./measure";
 
@@ -74,6 +75,50 @@ describe.concurrent("rendered lines match predicted widths", () => {
       };
       reports.push(report);
       context.expect(report.max).toBeLessThanOrEqual(TOLERANCE);
+    });
+  }
+});
+
+describe.concurrent("static HTML fits every line to its container", () => {
+  for (const font of fonts) {
+    it(font.id, async (context) => {
+      const family = await loadFont(font);
+      const host = createHost(`font:${FONT_SIZE}px/1 "${family}"`);
+      const prepareParagraph = (measure: (text: string) => number) =>
+        addKerning(addHyphenation(prepare(PARAGRAPHS[0], measure), hyphenate, measure), measure);
+      const measure = getMeasure(host, prepareParagraph);
+      host.element.remove();
+      const prepared = prepareParagraph(measure);
+      const paragraph = document.createElement("p");
+      paragraph.style.cssText = `margin:0;font:${FONT_SIZE}px/1 "${family}"`;
+      paragraph.innerHTML = renderStatic(prepared, WIDTHS[0], WIDTHS[3]);
+      document.body.append(paragraph);
+      const getShown = () => [...paragraph.children].filter((child) => child.checkVisibility());
+      paragraph.style.width = `${WIDTHS[0] - 40}px`;
+      context.expect(getShown()).toEqual([paragraph.lastElementChild]);
+      for (const band of compileStatic(prepared, WIDTHS[0], WIDTHS[3])) {
+        for (const width of [band.min + 0.25, band.max - 0.25]) {
+          paragraph.style.width = `${width}px`;
+          const shown = getShown();
+          context.expect(shown.length).toBe(1);
+          if (band.lines === null) {
+            context.expect(shown[0]).toBe(paragraph.lastElementChild);
+            continue;
+          }
+          const lines = [...shown[0].children].filter((line) => line instanceof HTMLElement);
+          context.expect(lines.length).toBe(band.lines.length);
+          for (const line of lines) line.style.width = "max-content";
+          const left = paragraph.getBoundingClientRect().left;
+          for (const [index, innerLine] of band.lines.entries()) {
+            const error =
+              lines[index].getBoundingClientRect().right - left - innerLine.line.endHang - width;
+            context
+              .expect(innerLine.line.isLast ? Math.max(error, 0) : Math.abs(error))
+              .toBeLessThanOrEqual(TOLERANCE);
+          }
+        }
+      }
+      paragraph.remove();
     });
   }
 });
