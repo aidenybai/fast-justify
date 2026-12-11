@@ -190,8 +190,8 @@ export const renderStatic = <Style>(
   for (const band of compileStatic(prepared, min, max, options.step, options.policy)) {
     if (band.lines === null) continue;
     bandCount++;
-    rules += `@container (width>=${formatNumber(band.min)}px) and (width<${formatNumber(band.max)}px){:scope>span:nth-of-type(${bandCount}){display:block}:scope>span:last-child{display:none}}`;
-    bands += "<span hidden>";
+    rules += `@container (width>=${formatNumber(band.min)}px) and (width<${formatNumber(band.max)}px){:scope>span:nth-of-type(${bandCount}){display:block!important}:scope>span:last-child{display:none}}`;
+    bands += '<span style="display:none">';
     for (const staticLine of band.lines) {
       const line = staticLine.line;
       const lastWord = line.end - 1;
@@ -202,5 +202,5 @@ export const renderStatic = <Style>(
     }
     bands += "</span>";
   }
-  return `<style>@scope{:scope{container-type:inline-size}:scope>span:last-child{display:block;text-align:justify}:scope>[hidden]>span{${formatStyle(getStaticSpacing(prepared, options.policy))};display:block;white-space:nowrap;font-kerning:normal;font-variant-ligatures:none;letter-spacing:var(--j-t);word-spacing:var(--j-s);margin-left:var(--j-left)}:scope>[hidden]>[data-hyphen]::after{content:"-"}${rules}}</style>${bands}<span>${renderSource(0, Infinity)}</span>`;
+  return `<style>@scope{:scope{container-type:inline-size}:scope>span:last-child{display:block;text-align:justify}:scope>span:not(:last-child)>span{${formatStyle(getStaticSpacing(prepared, options.policy))};display:block;white-space:nowrap;font-kerning:normal;font-variant-ligatures:none;letter-spacing:var(--j-t);word-spacing:var(--j-s);margin-left:var(--j-left)}:scope>span:not(:last-child)>[data-hyphen]::after{content:"-"}${rules}}</style>${bands}<span>${renderSource(0, Infinity)}</span>`;
 };

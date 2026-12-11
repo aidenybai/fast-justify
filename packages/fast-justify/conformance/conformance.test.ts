@@ -1,4 +1,4 @@
-import { afterAll, describe, inject, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, inject, it } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 import { corpora } from "../bench/corpora";
 import { hyphenate } from "../src/english";
@@ -18,6 +18,8 @@ interface FontReport {
 const FONT_SIZE = 18;
 const WIDTHS = [280, 360, 520, 680];
 const TOLERANCE = 0.25;
+const TAILWIND_PREFLIGHT =
+  "@layer base{[hidden]:where(:not([hidden=until-found])){display:none!important}}";
 const PARAGRAPHS = corpora.flatMap((corpus) => corpus.paragraphs.slice(0, 2));
 const FONT_SET = inject("conformanceFonts");
 
@@ -80,6 +82,11 @@ describe.concurrent("rendered lines match predicted widths", () => {
 });
 
 describe.concurrent("static HTML fits every line to its container", () => {
+  beforeAll(() => {
+    const preflight = document.createElement("style");
+    preflight.textContent = TAILWIND_PREFLIGHT;
+    document.head.append(preflight);
+  });
   for (const font of fonts) {
     it(font.id, async (context) => {
       const family = await loadFont(font);
