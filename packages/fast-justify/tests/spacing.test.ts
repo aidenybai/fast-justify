@@ -1,12 +1,13 @@
 import { expect, it } from "vite-plus/test";
 import { addOpticalMargins, breakLines, getLineText, prepare, type Line } from "../src/index";
+import { countLetters } from "../src/letters";
 import { measure } from "./fixtures/measure";
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 const getTarget = (line: Line) => line.width + line.endHang + line.startHang - line.residual;
 
-const countLetters = (text: string) => prepare(text, measure).characters.at(-1);
+const countWordLetters = (text: string) => prepare(text, measure).characters.at(-1);
 
 it("stretches no-break spaces with word spacing, as browsers render them", () => {
   const prepared = prepare(
@@ -24,13 +25,39 @@ it("stretches no-break spaces with word spacing, as browsers render them", () =>
 });
 
 it("counts only the graphemes that browsers letter-space", () => {
-  expect(countLetters("ab­cd ab​cd a⁠b ﻿c a‎b")).toBe(4 + 4 + 2 + 1 + 2);
-  expect(countLetters("عربي، abc")).toBe(3);
-  expect(countLetters("abc عربي 123")).toBe(3);
-  expect(countLetters("«عربي» (123)")).toBe(0);
-  expect(countLetters("123 abc")).toBe(6);
-  expect(countLetters("ܐܒܓ ߊߋ ᠮᠣᠩ")).toBe(0);
-  expect(countLetters("עברית ελληνικά")).toBe(5 + 8);
+  expect(countWordLetters("ab­cd ab​cd a⁠b ﻿c a‎b")).toBe(4 + 4 + 2 + 1 + 2);
+  expect(countWordLetters("عربي، abc")).toBe(3);
+  expect(countWordLetters("abc عربي 123")).toBe(3);
+  expect(countWordLetters("«عربي» (123)")).toBe(0);
+  expect(countWordLetters("123 abc")).toBe(6);
+  expect(countWordLetters("ܐܒܓ ߊߋ ᠮᠣᠩ")).toBe(0);
+  expect(countWordLetters("עברית ελληνικά")).toBe(5 + 8);
+});
+
+it("spaces the letters of each line as Chromium does for that line set alone", () => {
+  let checked = 0;
+  for (const text of [
+    "مرحبا ““quoted”” ccc ddd eee fff",
+    "abc عربي 1948 عربي abc 2019 مرحبا 12 abc",
+    "مرح\u00adبا كتا\u00adب مرح\u00adبا كتا\u00adب",
+    "aaa \u200dbbb ccc \u200dddd eee",
+    "عربي \u0301bbb ccc \u0301ddd عربي",
+  ]) {
+    const prepared = prepare(text, measure);
+    for (let width = 40; width <= 160; width += 4) {
+      const layout = breakLines(prepared, width, { letterSpacing: 2, stretch: 0.1, shrink: 0.1 });
+      for (const line of layout.lines.filter((innerLine) => innerLine.letterSpacing !== 0)) {
+        const lineText = getLineText(prepared, line);
+        const spaces = lineText.match(/[ \u00a0]/g)?.length ?? 0;
+        expect(
+          line.naturalWidth + line.wordSpacing * spaces + line.letterSpacing * countLetters(lineText),
+          lineText,
+        ).toBeCloseTo(getTarget(line), 6);
+        checked++;
+      }
+    }
+  }
+  expect(checked).toBeGreaterThan(100);
 });
 
 it("joins a word's leading combining mark to the space before it", () => {

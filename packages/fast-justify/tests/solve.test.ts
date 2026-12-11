@@ -10,6 +10,7 @@ import {
   type Options,
   type Prepared,
 } from "../src/index";
+import { countLetters } from "../src/letters";
 import { createRandom, measure } from "./fixtures/measure";
 
 const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
@@ -50,7 +51,7 @@ const getExhaustiveCost = (
       const delta = end === prepared.words.length && natural <= target ? 0 : target - natural;
       const capacity =
         (end - start - 1) * prepared.space * (delta < 0 ? options.shrink : options.stretch) +
-        Array.from(text).length * options.letterSpacing;
+        countLetters(text) * options.letterSpacing;
       const ratio = capacity ? Math.min(1, Math.abs(delta) / capacity) : 0;
       const signed = capacity ? delta / capacity : delta === 0 ? 0 : Math.sign(delta) * Infinity;
       const fitness = signed < -0.5 ? 0 : signed <= 0.5 ? 1 : signed <= 1 ? 2 : 3;
@@ -97,7 +98,7 @@ const getExhaustiveCost = (
         const deficit = Math.max(0, width * options.lastLineFill - natural);
         const flex =
           (end - start - 1) * prepared.space * options.stretch +
-          Array.from(text).length * options.letterSpacing;
+          countLetters(text) * options.letterSpacing;
         cost += Math.min(10000, 100 * (deficit / Math.max(prepared.space, flex)) ** 3);
       }
       if (start && Math.abs(fitness - previousFitness) > 1) cost += 100;
@@ -206,6 +207,78 @@ describe("fast-justify's layout contract", () => {
       ).length;
     }
     expect(looseLines).toBeGreaterThan(100);
+  });
+
+  it("matches the exhaustive optimum when lines start in a different script from the text before", () => {
+    const random = createRandom(29);
+    const words = [
+      "مرحبا",
+      "ك",
+      "abc",
+      "x",
+      "1,234,567",
+      "2019–2020",
+      "«عربي»",
+      "(12)",
+      "“",
+      "\u0301b",
+      "\u200dccc",
+      "abcعربي",
+      "عربي123",
+    ];
+    for (let caseIndex = 0; caseIndex < 400; caseIndex++) {
+      const text = Array.from(
+        { length: 2 + Math.floor(random() * 8) },
+        () => words[Math.floor(random() * words.length)],
+      ).join(" ");
+      const prepared = prepare(text, measure);
+      const width = 20 + Math.floor(random() * 120);
+      const options: Options = {
+        ...defaultOptions,
+        mode: caseIndex % 2 ? "strict" : "balanced",
+        stretch: random() * 0.5,
+        shrink: random() * 0.3,
+        letterSpacing: 0.5 + random() * 3.5,
+        lastLineFill: random(),
+      };
+      expect(breakLines(prepared, width, options).demerits, `case ${caseIndex}`).toBeCloseTo(
+        getExhaustiveCost(prepared, width, options),
+        5,
+      );
+    }
+  });
+
+  it("keeps the optimum when earlier words lower the letter count of the line after them", () => {
+    const cases: [string, number, Partial<Options>][] = [
+      [
+        "abc 1,234,567 ك 1,234,567 ك 1,234,567",
+        78,
+        { mode: "balanced", stretch: 0.3, shrink: 0.02, letterSpacing: 3.3, lastLineFill: 0.9 },
+      ],
+      [
+        "12 x “ 2019–2020 ك 2019–2020",
+        56,
+        { mode: "strict", stretch: 0.06, shrink: 0.07, letterSpacing: 3, lastLineFill: 0.7 },
+      ],
+      [
+        "( عام مرحبا ) a 1,234,567 عام",
+        92,
+        { mode: "strict", stretch: 0.5, shrink: 0.14, letterSpacing: 3.4, lastLineFill: 0.8 },
+      ],
+      [
+        `${"a".repeat(35)} ${"ع".repeat(13)} 1111111111 1111111111 ${"ع".repeat(45)}`,
+        320,
+        { mode: "balanced", stretch: 0.1, shrink: 0.1, letterSpacing: 2, lastLineFill: 0 },
+      ],
+    ];
+    for (const [text, width, policy] of cases) {
+      const prepared = prepare(text, measure);
+      const options: Options = { ...defaultOptions, ...policy };
+      expect(breakLines(prepared, width, options).demerits, text).toBeCloseTo(
+        getExhaustiveCost(prepared, width, options),
+        5,
+      );
+    }
   });
 
   it("matches the exhaustive optimum for per-line measures, and records each line's width", () => {

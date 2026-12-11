@@ -1,5 +1,5 @@
 import { InvalidInputError } from "./errors";
-import { createLetterCounter, isAsciiLetter, isPlain } from "./letters";
+import { createLetterCounter, getScripts, isAsciiLetter, isPlain, type Scripts } from "./letters";
 import { isFiniteNonnegative } from "./options";
 
 export interface Prepared<Style = unknown> {
@@ -30,6 +30,8 @@ export interface Prepared<Style = unknown> {
   runs?: readonly Run<Style>[];
   /** Measured breaks inside each word that has any. */
   hyphenation?: readonly (WordFragments | undefined)[];
+  /** Where the script changes, when the paragraph has a script that takes no letter spacing. */
+  scripts?: Scripts;
 }
 
 export interface WordFragments {
@@ -230,7 +232,7 @@ export const prepare = <Style = undefined>(
   const characters = new Float64Array(words.length + 1);
   const endHangs = new Float64Array(words.length);
   const startHangs = new Float64Array(words.length);
-  const countLetters = createLetterCounter(words);
+  const letterCounter = createLetterCounter(words);
   let gapRun = 0;
   const measureGap = (wordIndex: number) => {
     const offset = words.length > 1 ? starts[wordIndex] + words[wordIndex].length : 0;
@@ -272,7 +274,7 @@ export const prepare = <Style = undefined>(
     }
     const breakOffsets = getBreakOffsets(word);
     const letters = breakOffsets.length > 0 ? new Float64Array(word.length + 1) : undefined;
-    characters[wordIndex + 1] = characters[wordIndex] + countLetters(word, letters);
+    characters[wordIndex + 1] = characters[wordIndex] + letterCounter.count(word, letters);
     if (letters !== undefined) {
       hyphenation ??= Array.from<WordFragments | undefined>({ length: words.length });
       hyphenation[wordIndex] = getFragments(
@@ -303,6 +305,7 @@ export const prepare = <Style = undefined>(
     starts,
     runs,
     hyphenation,
+    scripts: letterCounter.hasCursive() ? getScripts(words) : undefined,
   };
 };
 
@@ -312,7 +315,7 @@ export const addHyphenation = <Style>(
   hyphenate: (word: string, index: number) => readonly string[],
   measure: (text: string, style: Style | undefined) => number,
 ): Prepared<Style> => {
-  const countLetters = createLetterCounter(prepared.words);
+  const letterCounter = createLetterCounter(prepared.words);
   const runs = prepared.runs;
   const starts = prepared.starts;
   const source = createSourceMeasure(runs ?? [], measure, "Invalid measured fragment width");
@@ -328,7 +331,7 @@ export const addHyphenation = <Style>(
     if (end !== word.length)
       throw new InvalidInputError("Hyphenation must partition the source word");
     const letters = parts.length > 1 ? new Float64Array(word.length + 1) : undefined;
-    countLetters(word, letters);
+    letterCounter.count(word, letters);
     if (letters === undefined) return existing;
     const offsets = [0];
     let offset = 0;

@@ -38,8 +38,20 @@ const CUBE_ROOT_OF_TWO = Math.cbrt(2);
 const isBeyondStretch = (delta: number, capacity: number) =>
   delta > capacity * CUBE_ROOT_OF_TWO + 0.01;
 
-const getCapacity = (space: number, spaces: number, characters: number, options: Options) =>
-  spaces * space * options.stretch + characters * options.letterSpacing;
+export const getCapacity = (
+  space: number,
+  spaces: number,
+  characters: number,
+  options: Options,
+) => spaces * space * options.stretch + characters * options.letterSpacing;
+
+export const isLoosenedWithout = (
+  natural: number,
+  spaces: number,
+  characters: number,
+  space: number,
+  options: Options,
+) => natural + getCapacity(space, spaces, characters, options) * CUBE_ROOT_OF_TWO >= 0;
 
 export const isTooLoose = (
   space: number,

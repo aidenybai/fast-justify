@@ -9,6 +9,7 @@ import {
   type OpticalMargins,
   type Options,
 } from "../src/index";
+import { countLetters } from "../src/letters";
 import { createRandom } from "./fixtures/measure";
 
 type MeasureOptical = (text: string, index: number) => OpticalMargins;
@@ -59,7 +60,7 @@ const getExhaustiveCost = (
       const visible = text.slice(first.next, last.end) + (last.hasHyphen ? "-" : "");
       const isLast = end === breaks.length - 1;
       const gaps = visible.split(" ").length - 1;
-      const characters = [...visible].length;
+      const characters = countLetters(visible);
       const natural = measure(visible);
       const firstIndex = text.slice(0, first.next).split(" ").length - 1;
       const lastIndex = text.slice(0, last.end).split(" ").length - 1;
@@ -180,6 +181,29 @@ describe("optional hyphenation", () => {
         }
       }
       expect(source).toBe(text);
+    }
+  });
+
+  it("matches exhaustive partitions when hyphenated lines change script", () => {
+    const random = createRandom(31);
+    const words = ["مرحبا", "كتاب", "abcdef", "1948", "2019", "abcعربي", "عربي123"];
+    for (let caseIndex = 0; caseIndex < 100; caseIndex++) {
+      const text = Array.from(
+        { length: 2 + (caseIndex % 3) },
+        () => words[Math.floor(random() * words.length)],
+      ).join(" ");
+      const width = 30 + random() * 150;
+      const options: Options = {
+        ...defaultOptions,
+        mode: caseIndex % 2 ? "strict" : "balanced",
+        letterSpacing: random() * 3,
+        shrink: random(),
+      };
+      const prepared = addHyphenation(prepare(text, measure), split, measure);
+      expect(breakLines(prepared, width, options).demerits, `case ${caseIndex}`).toBeCloseTo(
+        getExhaustiveCost(text, width, options, false),
+        5,
+      );
     }
   });
 

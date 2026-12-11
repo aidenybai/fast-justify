@@ -1,15 +1,17 @@
 import {
   createLine,
   fitLine,
+  getCapacity,
   getEmergencyLooseFloor,
   getOverflowCost,
   isClearlyTooLoose,
   isClearlyTooTight,
+  isLoosenedWithout,
   isTooLoose,
   type Line,
 } from "./fit";
 import { InvalidInputError } from "./errors";
-import { createLeadingMarkTest } from "./letters";
+import { createNeutralMarkTest, type Scripts } from "./letters";
 import { getWidths, resolveOptions, type Measure, type Options } from "./options";
 import type { Prepared, WordFragments } from "./prepare";
 
@@ -268,6 +270,74 @@ const hasMonotoneFragments = (
   return true;
 };
 
+const hasMonotoneScripts = (
+  prepared: Prepared,
+  graph: BreakGraph,
+  isMonotoneStep: (natural: number, spaces: number, fewest: number, most: number) => boolean,
+) => {
+  const scripts = prepared.scripts;
+  const breaks = graph.scripts;
+  if (scripts === undefined || breaks === undefined) return true;
+  for (let node = 1; node < graph.lastBreak; node++) {
+    const previous = node - 1;
+    const strongs = breaks.strongs[node];
+    const hasStrongAfter = strongs < scripts.isCursive.length;
+    const isAddingStrong = strongs > breaks.strongs[previous];
+    const join = isAddingStrong
+      ? breaks.startCorrections[previous]
+      : (breaks.startNeutrals[node] - breaks.startNeutrals[previous]) *
+        breaks.isCursiveBefore[node];
+    const reach = isAddingStrong
+      ? breaks.isCursiveBefore[node] *
+        (1 +
+          (hasStrongAfter
+            ? scripts.strongNeutrals[strongs]
+            : scripts.neutrals[prepared.words.length]) -
+          breaks.startNeutrals[node])
+      : 0;
+    const shift = hasStrongAfter
+      ? breaks.startCorrections[previous] - breaks.startCorrections[node]
+      : join;
+    const fewest = Math.min(join - reach, shift);
+    const most = Math.max(join, shift);
+    if (fewest === 0 && most === 0) continue;
+    const characters = graph.startCharacters[node] - graph.startCharacters[previous];
+    if (
+      !isMonotoneStep(
+        graph.startNaturals[node] -
+          graph.startNaturals[previous] +
+          (graph.words[node] - graph.words[previous]) * prepared.space,
+        graph.startSpaces[node] - graph.startSpaces[previous],
+        characters + fewest,
+        characters + most,
+      )
+    ) {
+      return false;
+    }
+    const fragments = prepared.hyphenation?.[graph.words[node]];
+    for (
+      let end = node + 1;
+      fragments !== undefined && graph.offsets[node] > 0 && graph.offsets[end] > 0;
+      end++
+    ) {
+      const cell = getCell(fragments, graph.parts[node], graph.parts[end]);
+      const wider = getCell(fragments, graph.parts[previous], graph.parts[end]);
+      const added = fragments.characters[wider] - fragments.characters[cell];
+      if (
+        !isMonotoneStep(
+          fragments.hyphenWidths[wider] - fragments.hyphenWidths[cell],
+          0,
+          added + fewest,
+          added + most,
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
 interface Reach {
   widest: number;
   narrowest: number;
@@ -292,6 +362,15 @@ const isBeyondReach = (
   );
 };
 
+interface ScriptBreaks {
+  strongs: Int32Array;
+  neutrals: Int32Array;
+  startNeutrals: Int32Array;
+  startCorrections: Int32Array;
+  isCursiveBefore: Uint8Array;
+  endHyphens: Uint8Array;
+}
+
 interface BreakGraph {
   lastBreak: number;
   /** The word a line starting at each break begins in. */
@@ -307,6 +386,7 @@ interface BreakGraph {
   endCharacters: Float64Array;
   startSpaces: Int32Array;
   endSpaces: Int32Array;
+  scripts: ScriptBreaks | undefined;
 }
 
 const getCell = (fragments: WordFragments, startIndex: number, endIndex: number) =>
@@ -338,12 +418,14 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
     endCharacters: arrays.takeFloats(),
     startSpaces: noBreakSpaces === undefined ? words : arrays.takeInts(),
     endSpaces: noBreakSpaces === undefined ? lastWords : arrays.takeInts(),
+    scripts: undefined,
   };
+  const scripts = prepared.scripts;
   const widths = prepared.widths;
   const characters = prepared.characters;
   const kerning = prepared.kerning;
   const spaceDeltas = prepared.spaceDeltas;
-  const hasLeadingMark = createLeadingMarkTest();
+  const isNeutralMark = createNeutralMarkTest();
   let node = 0;
   let leadingMarks = 0;
   for (let wordIndex = 0; wordIndex < wordCount; wordIndex++) {
@@ -351,7 +433,12 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
       (kerning === undefined ? 0 : kerning[wordIndex]) +
       (spaceDeltas === undefined ? 0 : spaceDeltas[wordIndex]);
     const spacesBefore = wordIndex + (noBreakSpaces === undefined ? 0 : noBreakSpaces[wordIndex]);
-    if (hasLeadingMark(prepared.words[wordIndex])) leadingMarks++;
+    if (
+      isNeutralMark(prepared.words[wordIndex]) &&
+      (scripts === undefined || scripts.isCursive[Math.max(scripts.strongs[wordIndex] - 1, 0)] === 0)
+    ) {
+      leadingMarks++;
+    }
     const charactersBefore = characters[wordIndex] + wordIndex - leadingMarks;
     graph.startNaturals[node] = widths[wordIndex] + kern;
     graph.startCharacters[node] = charactersBefore;
@@ -387,8 +474,69 @@ const createBreakGraph = (prepared: Prepared): BreakGraph => {
       graph.endSpaces[node] = wordIndex + noBreakSpaces[wordIndex + 1];
     }
   }
+  graph.scripts = scripts === undefined ? undefined : createScriptBreaks(prepared, scripts, graph);
   return graph;
 };
+
+const createScriptBreaks = (
+  prepared: Prepared,
+  scripts: Scripts,
+  graph: BreakGraph,
+): ScriptBreaks => {
+  const arrays = createArrays(graph.lastBreak + 1, 0, 4, 2);
+  const breaks: ScriptBreaks = {
+    strongs: arrays.takeInts(),
+    neutrals: arrays.takeInts(),
+    startNeutrals: arrays.takeInts(),
+    startCorrections: arrays.takeInts(),
+    isCursiveBefore: arrays.takeBytes(),
+    endHyphens: arrays.takeBytes(),
+  };
+  const isNeutralMark = createNeutralMarkTest();
+  for (let node = 0; node <= graph.lastBreak; node++) {
+    const wordIndex = graph.words[node];
+    const offset = graph.offsets[node];
+    let strongs = scripts.strongs[wordIndex];
+    while (
+      offset > 0 &&
+      strongs < scripts.strongs[wordIndex + 1] &&
+      scripts.strongOffsets[strongs] < offset
+    ) {
+      strongs++;
+    }
+    let neutrals = scripts.neutrals[wordIndex];
+    while (
+      offset > 0 &&
+      neutrals < scripts.neutrals[wordIndex + 1] &&
+      scripts.neutralOffsets[neutrals] < offset
+    ) {
+      neutrals++;
+    }
+    const isCursiveBefore = scripts.isCursive[Math.max(strongs - 1, 0)];
+    const startNeutrals =
+      offset === 0 &&
+      wordIndex < prepared.words.length &&
+      isNeutralMark(prepared.words[wordIndex])
+        ? neutrals - 1
+        : neutrals;
+    breaks.strongs[node] = strongs;
+    breaks.neutrals[node] = neutrals;
+    breaks.startNeutrals[node] = startNeutrals;
+    breaks.isCursiveBefore[node] = isCursiveBefore;
+    breaks.endHyphens[node] = offset > 0 && graph.isExplicit[node] === 0 ? isCursiveBefore : 0;
+    breaks.startCorrections[node] =
+      strongs < scripts.isCursive.length
+        ? (scripts.strongNeutrals[strongs] - startNeutrals) *
+          (isCursiveBefore - scripts.isCursive[strongs])
+        : 0;
+  }
+  return breaks;
+};
+
+const getScriptCorrection = (breaks: ScriptBreaks, start: number, end: number) =>
+  breaks.strongs[end] > breaks.strongs[start]
+    ? breaks.startCorrections[start] - breaks.endHyphens[end]
+    : (breaks.neutrals[end] - breaks.startNeutrals[start]) * breaks.isCursiveBefore[start];
 
 const getPieceCell = (graph: BreakGraph, fragments: WordFragments, start: number, end: number) =>
   getCell(
@@ -412,9 +560,10 @@ const getNatural = (prepared: Prepared, graph: BreakGraph, start: number, end: n
 };
 
 const countCharacters = (prepared: Prepared, graph: BreakGraph, start: number, end: number) =>
-  graph.lastWords[end] === graph.words[start] && graph.offsets[start] + graph.offsets[end] > 0
+  (graph.lastWords[end] === graph.words[start] && graph.offsets[start] + graph.offsets[end] > 0
     ? countPieceCharacters(prepared, graph, start, end)
-    : graph.endCharacters[end] - graph.startCharacters[start];
+    : graph.endCharacters[end] - graph.startCharacters[start]) +
+  (graph.scripts === undefined ? 0 : getScriptCorrection(graph.scripts, start, end));
 
 const countRaggedLines = (prepared: Prepared, graph: BreakGraph, widths: readonly number[]) => {
   let count = 0;
@@ -522,6 +671,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const endCharacters = graph.endCharacters;
   const startSpaces = graph.startSpaces;
   const endSpaces = graph.endSpaces;
+  const scriptBreaks = graph.scripts;
   const space = prepared.space;
   const arrays = createArrays(lastBreak + 1, 4, 3, 0);
   const startHangs = arrays.takeFloats();
@@ -531,7 +681,22 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   const scratch = createLine();
   const maxOpening = getWidestHang(startHangs);
   const isMonotone =
-    hasMonotoneWidths(prepared, options) && hasMonotoneFragments(prepared.hyphenation, options);
+    hasMonotoneWidths(prepared, options) &&
+    hasMonotoneFragments(prepared.hyphenation, options) &&
+    hasMonotoneScripts(
+      prepared,
+      graph,
+      (natural, spaces, fewest, most) =>
+        natural - spaces * space * options.shrink >= most * options.letterSpacing &&
+        isLoosenedWithout(natural, spaces, fewest, space, options),
+    );
+  const isCapacityMonotone =
+    isMonotone &&
+    hasMonotoneScripts(
+      prepared,
+      graph,
+      (_natural, spaces, fewest) => getCapacity(space, spaces, fewest, options) >= 0,
+    );
   const reachable = arrays.takeInts();
   const firstLines = arrays.takeInts();
   const lastLines = arrays.takeInts();
@@ -592,7 +757,8 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       reachable[0] = 0;
       for (let end = 1; end <= lastBreak; end++) {
         const isSkippingLoose = isRejecting && end < lastBreak;
-        const isBoundingLoose = isEmergency && isMonotone && lineCount === 1 && end < lastBreak;
+        const isBoundingLoose =
+          isEmergency && isCapacityMonotone && lineCount === 1 && end < lastBreak;
         const lastWord = lastWords[end];
         const endNatural = endNaturals[end];
         const endCharacter = endCharacters[end];
@@ -603,6 +769,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
             const start = reachable[looseFrom];
             const gaps = lastWord - words[start];
             const isPiece = gaps === 0 && offsets[start] + offsets[end] > 0;
+            let characters = isPiece
+              ? countPieceCharacters(prepared, graph, start, end)
+              : endCharacter - startCharacters[start];
+            if (scriptBreaks !== undefined) {
+              characters += getScriptCorrection(scriptBreaks, start, end);
+            }
             if (
               isClearlyTooLoose(
                 space,
@@ -610,9 +782,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
                 isPiece
                   ? getPieceNatural(prepared, graph, start, end)
                   : endNatural - startNaturals[start] + gaps * space,
-                isPiece
-                  ? countPieceCharacters(prepared, graph, start, end)
-                  : endCharacter - startCharacters[start],
+                characters,
                 narrowest,
                 options,
               )
@@ -631,9 +801,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
           const natural = isPiece
             ? getPieceNatural(prepared, graph, start, end)
             : endNatural - startNaturals[start] + gaps * space;
-          const characters = isPiece
+          let characters = isPiece
             ? countPieceCharacters(prepared, graph, start, end)
             : endCharacter - startCharacters[start];
+          if (scriptBreaks !== undefined) {
+            characters += getScriptCorrection(scriptBreaks, start, end);
+          }
           if (
             isSkippingLoose &&
             isTooLoose(
