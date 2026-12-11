@@ -197,10 +197,7 @@ const createSourceMeasure = <Style>(
 ) => {
   const text = runs.map((run) => run.text).join("");
   const runEnds = new Int32Array(runs.length);
-  const joinedRuns = runs.some((run) => run.kind === "unbreakable")
-    ? new Int32Array(text.length)
-    : undefined;
-  const edges = joinedRuns === undefined ? undefined : new Float64Array(runs.length * 2);
+  let joinedRuns: Int32Array | undefined;
   let runEnd = 0;
   for (let runIndex = 0; runIndex < runs.length; runIndex++) {
     const run = runs[runIndex];
@@ -213,7 +210,6 @@ const createSourceMeasure = <Style>(
       }
       continue;
     }
-    if (joinedRuns === undefined || edges === undefined) continue;
     const startEdge = run.startEdge ?? 0;
     const endEdge = run.endEdge ?? 0;
     if (!isFiniteNonnegative(startEdge) || !isFiniteNonnegative(endEdge)) {
@@ -226,8 +222,7 @@ const createSourceMeasure = <Style>(
     ) {
       throw new InvalidInputError("A run's edges must sit on text, not on a space");
     }
-    edges[runIndex * 2] = startEdge;
-    edges[runIndex * 2 + 1] = endEdge;
+    joinedRuns ??= new Int32Array(text.length);
     let first = runStart;
     let last = runEnd - 1;
     while (first <= last && isWordBreak(text.charCodeAt(first))) first++;
@@ -277,8 +272,8 @@ const createSourceMeasure = <Style>(
           `${text.slice(pieceStart, pieceEnd)}${hasHyphen && pieceEnd === sourceEnd ? "-" : ""}`,
           runs[runIndex].style,
         );
-        if (edges !== undefined && pieceStart === runStart) width += edges[runIndex * 2];
-        if (edges !== undefined && pieceEnd === runEnds[runIndex]) width += edges[runIndex * 2 + 1];
+        if (pieceStart === runStart) width += runs[runIndex].startEdge ?? 0;
+        if (pieceEnd === runEnds[runIndex]) width += runs[runIndex].endEdge ?? 0;
       }
       runStart = runEnds[runIndex];
     }
@@ -359,7 +354,7 @@ export const prepare = <Style = undefined>(
     }
     const breakOffsets = getBreakOffsets(word, start, source.isBreakableAt);
     const letters = breakOffsets.length > 0 ? new Float64Array(word.length + 1) : undefined;
-    characters[wordIndex + 1] = characters[wordIndex] + letterCounter.count(word, letters);
+    characters[wordIndex + 1] = characters[wordIndex] + letterCounter.count(letters);
     if (letters !== undefined) {
       hyphenation ??= Array.from<WordFragments | undefined>({ length: words.length });
       hyphenation[wordIndex] = getFragments(
@@ -420,7 +415,7 @@ export const addHyphenation = <Style>(
     if (end !== word.length)
       throw new InvalidInputError("Hyphenation must partition the source word");
     const letters = parts.length > 1 ? new Float64Array(word.length + 1) : undefined;
-    letterCounter.count(word, letters);
+    letterCounter.count(letters);
     if (letters === undefined) return existing;
     const offsets = [0];
     let offset = 0;

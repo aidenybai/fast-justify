@@ -91,7 +91,7 @@ export const resolveOptions = (policy: Partial<Options>): Options => {
       options.hangQuotes,
       options.protrusion,
       options.lastLineFill,
-    ].every((value) => typeof value === "number" && isFiniteNonnegative(value))
+    ].every(isFiniteNonnegative)
   ) {
     throw new InvalidInputError("Policy values must be finite and nonnegative");
   }

@@ -33,6 +33,16 @@ const EMERGENCY_STRETCH = 0.15;
 
 const cube = (value: number) => value * value * value;
 
+const getEmergencyStrain = (
+  delta: number,
+  capacity: number,
+  width: number,
+  spaces: number,
+  space: number,
+) =>
+  100 *
+  cube(delta / Math.max(space, capacity + Math.min(width * EMERGENCY_STRETCH, spaces * space)));
+
 const CUBE_ROOT_OF_TWO = Math.cbrt(2);
 
 const isBeyondStretch = (delta: number, capacity: number) =>
@@ -93,11 +103,9 @@ export const getEmergencyLooseFloor = (
 ) => {
   const delta = width + endHang - natural;
   if (!(delta > 0)) return 1;
-  const capacity = getCapacity(space, spaces, characters, options);
   return (
     1 +
-    100 *
-      cube(delta / Math.max(space, capacity + Math.min(width * EMERGENCY_STRETCH, spaces * space)))
+    getEmergencyStrain(delta, getCapacity(space, spaces, characters, options), width, spaces, space)
   );
 };
 
@@ -133,7 +141,6 @@ const finishLine = (line: Line, spaces: number, space: number, options: Options)
   line.wordSpacing = wordSpacing;
 };
 
-/** Fit a line of measured extent to a width, and score it. */
 export const fitLine = (
   line: Line,
   width: number,
@@ -179,10 +186,7 @@ export const fitLine = (
   }
   const strain =
     isEmergency && delta > 0
-      ? 100 *
-        cube(
-          delta / Math.max(space, capacity + Math.min(width * EMERGENCY_STRETCH, spaces * space)),
-        )
+      ? getEmergencyStrain(delta, capacity, width, spaces, space)
       : options.mode === "balanced"
         ? 100 * cube(ratio + Math.abs(residual) / Math.max(capacity, spaces * space, space))
         : 100 * cube(ratio);
