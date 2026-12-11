@@ -18,6 +18,13 @@ export interface StaticBand {
   lines: StaticLine[] | null;
 }
 
+const hasUnfitLine = (lines: readonly Line[]) => {
+  for (let index = 0; index < lines.length; index++) {
+    if (Math.abs(lines[index].residual) > 0.5) return true;
+  }
+  return false;
+};
+
 const formatNumber = (value: number) => String(Number(value.toFixed(10)));
 const formatCoefficient = (value: number) => String(Number(value.toFixed(7)));
 
@@ -76,15 +83,15 @@ const getStaticLine = (
   return { line, properties };
 };
 
-const hasSameBreaks = (left: readonly Line[] | null, right: readonly Line[] | null) => {
-  if (left === null || right === null) return left === right;
+const hasSameBreaks = (left: readonly StaticLine[] | null, right: readonly Line[] | null) => {
+  if (left === null || right === null) return left === null && right === null;
   if (left.length !== right.length) return false;
   for (let index = 0; index < left.length; index++) {
     if (
-      left[index].start !== right[index].start ||
-      left[index].end !== right[index].end ||
-      left[index].startOffset !== right[index].startOffset ||
-      left[index].endOffset !== right[index].endOffset
+      left[index].line.start !== right[index].start ||
+      left[index].line.end !== right[index].end ||
+      left[index].line.startOffset !== right[index].startOffset ||
+      left[index].line.endOffset !== right[index].endOffset
     ) {
       return false;
     }
@@ -114,24 +121,23 @@ export const compileStatic = (
   const solveAt = createSolver(prepared, options);
   const countLetters = createLineCounter();
   const bands: StaticBand[] = [];
-  let previousLines: Line[] | null = null;
   for (
     let width = min;
     width <= max + 1e-8;
     width = min + Math.round((width - min) / step + 1) * step
   ) {
     const layout = solveAt([width]);
-    const lines = layout.lines.some((line) => Math.abs(line.residual) > 0.5) ? null : layout.lines;
+    const lines = hasUnfitLine(layout.lines) ? null : layout.lines;
     const lastBand = bands.at(-1);
-    if (lastBand && hasSameBreaks(previousLines, lines)) lastBand.max = width + step;
-    else {
-      bands.push({
-        min: width,
-        max: width + step,
-        lines: lines && lines.map((line) => getStaticLine(prepared, line, options, countLetters)),
-      });
+    if (lastBand && hasSameBreaks(lastBand.lines, lines)) {
+      lastBand.max = width + step;
+      continue;
     }
-    previousLines = lines;
+    bands.push({
+      min: width,
+      max: width + step,
+      lines: lines && lines.map((line) => getStaticLine(prepared, line, options, countLetters)),
+    });
   }
   return bands;
 };

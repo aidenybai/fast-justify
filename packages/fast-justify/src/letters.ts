@@ -167,8 +167,9 @@ export const createLetterCounter = (
     };
   };
   return {
-    count: (next: string, unitsAtOffsets?: Float64Array) => {
+    count: (unitsAtOffsets?: Float64Array) => {
       const textIndex = counted++;
+      const next = texts[textIndex];
       textStarts[textIndex] = graphemeKinds.length;
       if (!isCursive && isPlain(next)) {
         for (let index = 0; unitsAtOffsets !== undefined && index <= next.length; index++) {
@@ -221,5 +222,5 @@ export const createLetterCounter = (
 export const createLineCounter = () => {
   const kinds = createGraphemeKinds();
   return (text: string) =>
-    isPlain(text) ? text.length : createLetterCounter([text], kinds).count(text);
+    isPlain(text) ? text.length : createLetterCounter([text], kinds).count();
 };
