@@ -4,6 +4,7 @@ import {
   getEmergencyLooseFloor,
   getOverflowCost,
   isClearlyTooLoose,
+  isClearlyTooTight,
   isTooLoose,
   type Line,
 } from "./fit";
@@ -596,6 +597,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
         const endNatural = endNaturals[end];
         const endCharacter = endCharacters[end];
         const endSpace = endSpaces[end];
+        const room = widths[0] + endHangs[end] + maxOpening;
         if ((isSkippingLoose && isMonotone) || isBoundingLoose) {
           while (looseFrom < reachableCount) {
             const start = reachable[looseFrom];
@@ -644,6 +646,24 @@ export const createSolver = (prepared: Prepared, options: Options) => {
             )
           ) {
             continue;
+          }
+          if (
+            lineCount === 1 &&
+            isRejectingOverflow &&
+            index > 0 &&
+            isMonotone &&
+            natural > room &&
+            isClearlyTooTight(
+              space,
+              endSpace - startSpaces[start],
+              natural,
+              characters,
+              room,
+              options,
+            )
+          ) {
+            candidates++;
+            break;
           }
           let line: Line | undefined;
           const lastOpenLine = lineCount > 1 ? Math.min(lastLines[start], openLineCount - 1) : 0;

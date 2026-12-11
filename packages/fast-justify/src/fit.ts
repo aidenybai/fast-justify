@@ -62,6 +62,18 @@ export const isClearlyTooLoose = (
   return isBeyondStretch(width - natural - 1e-9 * (width + natural + capacity), capacity);
 };
 
+export const isClearlyTooTight = (
+  space: number,
+  spaces: number,
+  natural: number,
+  characters: number,
+  width: number,
+  options: Options,
+) => {
+  const capacity = spaces * space * options.shrink + characters * options.letterSpacing;
+  return width - natural + capacity < -0.01 - 1e-9 * (width + natural + capacity);
+};
+
 export const getEmergencyLooseFloor = (
   width: number,
   natural: number,
