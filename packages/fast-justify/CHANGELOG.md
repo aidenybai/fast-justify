@@ -1,5 +1,11 @@
 # fast-justify
 
+## 0.0.7
+
+### Patch Changes
+
+- 1cda2cd: The README shows how to set a paragraph beside a floated drop cap: prepare the text without the initial, read each line's width from probes beside the initial, and set the paragraph again when the column or the initial changes size.
+
 ## 0.0.6
 
 ### Patch Changes
