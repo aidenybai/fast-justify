@@ -241,6 +241,12 @@ const hasMonotoneFragments = (
         const cell = startIndex * count + endIndex;
         const characters = fragments.characters[cell];
         if (!(fragments.widths[cell] >= characters * options.letterSpacing)) return false;
+        if (
+          endIndex < count - 1 &&
+          !(fragments.hyphenWidths[cell] >= characters * options.letterSpacing)
+        ) {
+          return false;
+        }
         if (startIndex === 0) continue;
         const previous = cell - count;
         const addedCharacters = fragments.characters[previous] - characters;
@@ -563,6 +569,20 @@ const countCharacters = (prepared: Prepared, graph: BreakGraph, start: number, e
     : graph.endCharacters[end] - graph.startCharacters[start]) +
   (graph.scripts === undefined ? 0 : getScriptCorrection(graph.scripts, start, end));
 
+const getWidestShrunkSegment = (prepared: Prepared, graph: BreakGraph, options: Options) => {
+  let widest = -Infinity;
+  for (let start = 0; start < graph.lastBreak; start++) {
+    if (graph.offsets[start + 1] > 0) continue;
+    widest = Math.max(
+      widest,
+      getNatural(prepared, graph, start, start + 1) -
+        (graph.endSpaces[start + 1] - graph.startSpaces[start]) * prepared.space * options.shrink -
+        countCharacters(prepared, graph, start, start + 1) * options.letterSpacing,
+    );
+  }
+  return widest;
+};
+
 const countPieceCharacters = (
   prepared: Prepared,
   graph: BreakGraph,
@@ -656,6 +676,11 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       : undefined;
   const isMonotone = scriptBounds !== undefined && scriptBounds.isMonotone;
   const isCapacityMonotone = scriptBounds !== undefined && scriptBounds.isCapacityMonotone;
+  const isOverflowForced = (widest: number) =>
+    isMonotone &&
+    scriptBreaks === undefined &&
+    getWidestShrunkSegment(prepared, graph, options) - getWidestHang(endHangs) - maxOpening >
+      widest + 0.01;
   const reachable = arrays.takeInts();
   const firstLines = arrays.takeInts();
   const lastLines = arrays.takeInts();
@@ -981,7 +1006,11 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       return hasReachedEnd(search, lastBreak);
     };
     const isEmergency = !runPass("fit");
-    if (isEmergency && !runPass("emergency") && !runPass("overflow")) {
+    if (
+      isEmergency &&
+      (isOverflowForced(reach.widest) || !runPass("emergency")) &&
+      !runPass("overflow")
+    ) {
       throw new InvalidInputError("Measurements are too large to score");
     }
     layoutLineCount = 0;

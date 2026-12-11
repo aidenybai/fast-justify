@@ -113,6 +113,56 @@ const getExhaustiveCost = (
 };
 
 describe("fast-justify's layout contract", () => {
+  it("matches the exhaustive optimum when the widest word fits only by hanging past the margins", () => {
+    const random = createRandom(43);
+    for (let caseIndex = 0; caseIndex < 400; caseIndex++) {
+      const words = Array.from(
+        { length: 2 + Math.floor(random() * 5) },
+        (_word, index) =>
+          (random() < 0.3 ? "“" : "") +
+          "w".repeat(index % 2 ? 1 + Math.floor(random() * 2) : 10 + Math.floor(random() * 6)) +
+          ["", ".", ",", ".”"][Math.floor(random() * 4)],
+      );
+      const prepared = prepare(words.join(" "), measure);
+      const width = Math.max(...words.map(measure)) - Math.floor(random() * 12);
+      const options: Options = {
+        ...defaultOptions,
+        hangQuotes: random(),
+        stretch: random() * 0.5,
+        shrink: random() * 0.5,
+        letterSpacing: random() * 0.5,
+        hangPunctuation: random(),
+        lastLineFill: random(),
+      };
+      const fit = getExhaustiveCost(prepared, width, options);
+      const emergency = getExhaustiveCost(prepared, width, options, true);
+      expect(breakLines(prepared, width, options).demerits, `case ${caseIndex}`).toBeCloseTo(
+        fit < Infinity
+          ? fit
+          : emergency < Infinity
+            ? emergency
+            : getExhaustiveCost(prepared, width, options, true, undefined, true),
+        5,
+      );
+    }
+  });
+
+  it("avoids an overfull line when the widest word fits only before a narrow hyphen piece", () => {
+    const prepared = addHyphenation(
+      prepare("wwwwwwwwwwwwwww wwwwww wwwwwwwwwwwwww w wwwwwwwwwwwwww", measure),
+      (word) => (word === "wwwwww" ? ["ww", "wwww"] : [word]),
+      (text) => (text.endsWith("-") ? 0 : measure(text)),
+    );
+    const layout = breakLines(prepared, 112.2, { shrink: 0.875, letterSpacing: 0.5, stretch: 0.1 });
+    expect(layout.lines.map((line) => getLineText(prepared, line))).toEqual([
+      "wwwwwwwwwwwwwww ww-",
+      "wwww",
+      "wwwwwwwwwwwwww",
+      "w",
+      "wwwwwwwwwwwwww",
+    ]);
+  });
+
   it("matches the global exhaustive optimum across widths, limits, and impossible fits", () => {
     const random = createRandom(42);
     for (let caseIndex = 0; caseIndex < 500; caseIndex++) {
