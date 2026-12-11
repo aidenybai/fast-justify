@@ -79,7 +79,8 @@ import { Blob, Buffer, Face, Feature, Font, shape } from "harfbuzzjs";
 import { prepare } from "fast-justify";
 import { renderStatic } from "fast-justify/static";
 
-const font = new Font(new Face(new Blob(readFileSync("Lora-Regular.ttf"))));
+const face = new Face(new Blob(readFileSync("Lora-Regular.ttf")));
+const font = new Font(face);
 const noLigatures = ["liga", "clig", "calt", "dlig", "hlig"].map((tag) => new Feature(tag, 0));
 
 const measure = (text: string) => {
@@ -87,15 +88,29 @@ const measure = (text: string) => {
   buffer.addText(text);
   buffer.guessSegmentProperties();
   shape(font, buffer, noLigatures);
+  if (buffer.getGlyphInfos().some((glyph) => glyph.codepoint === 0)) {
+    throw new Error(`Lora has no glyph for a letter in "${text}"`);
+  }
   let advance = 0;
   for (const position of buffer.getGlyphPositions()) advance += position.xAdvance;
-  return (advance * 17) / font.face.upem;
+  return (advance * 17) / face.upem;
 };
 
 const html = `<p style="font: 17px Lora">${renderStatic(prepare(text, measure), 320, 680)}</p>`;
 ```
 
 The size in `measure` must match the paragraph's CSS. HarfBuzz reads TrueType and OpenType files, not WOFF2. Prepare a paragraph once for each font and size you show it in.
+
+`renderStatic` turns ligatures off, so `measure` shapes without them. Where the font has no glyph for a letter, HarfBuzz returns glyph 0 and the browser draws that letter from another font, so `measure` throws instead of returning the wrong width.
+
+For a variable font, set each axis your CSS sets. Browsers set `opsz` to the font size in px:
+
+```ts
+import { Variation } from "harfbuzzjs";
+
+const bold = new Font(face);
+bold.setVariations([new Variation("wght", 700), new Variation("opsz", 17)]);
+```
 
 ## API
 
