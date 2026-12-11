@@ -1,5 +1,12 @@
 import { expect, it } from "vite-plus/test";
-import { addHyphenation, getLineText, prepare, breakLines, type Run } from "../src/index";
+import {
+  addHyphenation,
+  getLineText,
+  InvalidInputError,
+  prepare,
+  breakLines,
+  type Run,
+} from "../src/index";
 
 type Style = "code";
 
@@ -98,4 +105,112 @@ it("measures each hyphenated fragment in the styles of the runs it covers", () =
   expect(fragments?.hyphenWidths[2]).toBe(72);
   expect(fragments?.hyphenWidths[6]).toBe(32);
   expect(fragments?.widths[7]).toBe(64);
+});
+
+it("keeps an unbreakable run on one line and lays it out like the same text with no-break spaces", () => {
+  const hyphenateEvenly = (word: string) => word.match(/.{1,2}/gu) ?? [];
+  const prepared = addHyphenation(
+    prepare(
+      [
+        { text: "Run " },
+        { kind: "unbreakable", text: "pnpm run build", style: "code" },
+        { text: " before you push it." },
+      ],
+      measure,
+    ),
+    hyphenateEvenly,
+    measure,
+  );
+  const joined = addHyphenation(
+    prepare(
+      [
+        { text: "Run " },
+        { text: "pnpm\u00a0run\u00a0build", style: "code" },
+        { text: " before you push it." },
+      ],
+      measure,
+    ),
+    hyphenateEvenly,
+    measure,
+  );
+  expect(prepared.words).toEqual(["Run", "pnpm run build", "before", "you", "push", "it."]);
+  expect(prepared.widths[2] - prepared.widths[1]).toBe(140);
+  expect(prepared.hyphenation?.[1]).toBeUndefined();
+  for (let width = 140; width <= 320; width += 4) {
+    expect(breakLines(prepared, width), `width ${width}`).toEqual(breakLines(joined, width));
+  }
+});
+
+it("splits a word at an unbreakable run's edge but not inside it", () => {
+  const prepared = addHyphenation(
+    prepare(
+      [{ kind: "unbreakable", text: "abc-def", style: "code" }, { text: "ghi-jkl" }],
+      measure,
+    ),
+    (word) => [word.slice(0, 2), word.slice(2, 7), word.slice(7, 12), word.slice(12)],
+    measure,
+  );
+  expect(prepared.hyphenation?.[0]?.offsets).toEqual([0, 7, 11, 12, 14]);
+  expect(
+    prepare([{ kind: "unbreakable", text: "abc-def\u00adghi" }], measure).hyphenation,
+  ).toBeUndefined();
+});
+
+it("keeps whole a word whose unbreakable run has spaces, as it keeps a word with no-break spaces", () => {
+  const prepared = addHyphenation(
+    prepare([{ kind: "unbreakable", text: "pnpm run" }, { text: "-based setup" }], measure),
+    (word) => word.match(/.{1,2}/gu) ?? [],
+    measure,
+  );
+  expect(prepared.words).toEqual(["pnpm run-based", "setup"]);
+  expect(prepared.hyphenation?.[0]).toBeUndefined();
+});
+
+it("rejects an unbreakable run that separates its words with anything but single spaces", () => {
+  for (const text of ["pnpm  run", "pnpm\trun", "pnpm\nrun"]) {
+    expect(() => prepare([{ kind: "unbreakable", text }], measure)).toThrow(InvalidInputError);
+  }
+  expect(prepare([{ kind: "unbreakable", text: " pnpm run " }], measure).words).toEqual([
+    "pnpm run",
+  ]);
+});
+
+it("adds an unbreakable run's edges to every piece that holds it", () => {
+  const prepared = addHyphenation(
+    prepare(
+      [
+        { text: "Call re" },
+        { kind: "unbreakable", text: "run", style: "code", startEdge: 5, endEdge: 3 },
+        { text: "ning now." },
+      ],
+      measure,
+    ),
+    (word) => (word === "rerunning" ? ["re", "ru", "n", "ning"] : [word]),
+    measure,
+  );
+  const widths = prepared.words.map(
+    (_word, index) => prepared.widths[index + 1] - prepared.widths[index],
+  );
+  expect(widths).toEqual([32, 16 + 38 + 32, 32]);
+  const fragments = prepared.hyphenation?.[1];
+  expect(fragments?.offsets).toEqual([0, 2, 5, 9]);
+  expect(fragments?.widths[1]).toBe(16);
+  expect(fragments?.widths[6]).toBe(38);
+  expect(fragments?.hyphenWidths[2]).toBe(16 + 40 + 8);
+});
+
+it("rejects unbreakable run edges that aren't finite and nonnegative, or that sit on a space", () => {
+  const invalidRuns: Run<Style>[] = [
+    { kind: "unbreakable", text: "x", startEdge: -1 },
+    { kind: "unbreakable", text: "x", endEdge: Number.NaN },
+    { kind: "unbreakable", text: " x", startEdge: 2 },
+    { kind: "unbreakable", text: "x ", endEdge: 2 },
+    { kind: "unbreakable", text: "", startEdge: 2 },
+  ];
+  for (const run of invalidRuns) {
+    expect(() => prepare([run], measure)).toThrow(InvalidInputError);
+  }
+  expect(
+    prepare([{ kind: "unbreakable", text: " x ", startEdge: 0, endEdge: 0 }], measure).words,
+  ).toEqual(["x"]);
 });

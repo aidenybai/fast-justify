@@ -115,6 +115,19 @@ const styled = prepare(
 
 `measure` returns the width of a text in px. `prepare` calls it once for each distinct text in each style.
 
+```ts
+const withCode = prepare(
+  [
+    { text: "Run " },
+    { kind: "unbreakable", text: "pnpm run build", style: "code", startEdge: 4, endEdge: 4 },
+    { text: " before you push." },
+  ],
+  measure,
+);
+```
+
+Lines never break inside a run of kind `"unbreakable"`, such as inline code. Single spaces separate its words, and they stretch with the line's word spacing. `startEdge` and `endEdge` add the width of the run's padding and border before and after its text, in px.
+
 ### `breakLines`
 
 ```ts
@@ -207,7 +220,7 @@ renderStatic(styled, 320, 680, {
 | `policy`    | The options for `breakLines`                                       |
 | `renderRun` | Wraps the escaped text of a run in its markup. Styled runs need it |
 
-Put the HTML inside the paragraph's element, in the font you measured. Below `min`, above `max` and where the paragraph can't fit, the text wraps with `text-align: justify`. Browsers without CSS `@scope` wrap it as plain text.
+Put the HTML inside the paragraph's element, in the font you measured. Below `min`, above `max` and where the paragraph can't fit, the text wraps with `text-align: justify`. Browsers without CSS `@scope` wrap it as plain text. The browser breaks those lines itself, so give an unbreakable run's markup `white-space: nowrap`.
 
 Trailing punctuation hangs past the paragraph's right edge, and opening quotes past its left edge, as `breakLines` sets them by default. To keep them inside, pass `policy: { hangPunctuation: 0, hangQuotes: 0 }`.
 

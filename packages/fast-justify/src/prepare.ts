@@ -20,7 +20,7 @@ export interface Prepared<Style = unknown> {
   kerning?: Float64Array;
   /** Prefix sums of how much wider each space is than `space`, when runs style spaces differently. */
   spaceDeltas?: Float64Array;
-  /** Prefix sums of the U+00A0 spaces inside each word, which stretch with word spacing. */
+  /** Prefix sums of the U+00A0 spaces, and the spaces an unbreakable run joins, inside each word, which stretch with word spacing. */
   noBreakSpaces?: Float64Array;
   /** Width of the first space, which stretch and shrink are relative to. */
   space: number;
@@ -53,9 +53,23 @@ export interface WordFragments {
 }
 
 /** A styled piece of a paragraph. */
-export interface Run<Style = unknown> {
+export type Run<Style = unknown> = TextRun<Style> | UnbreakableRun<Style>;
+
+export interface TextRun<Style = unknown> {
+  kind?: "text";
   text: string;
   style?: Style;
+}
+
+/** A run that lines never break inside, such as inline code. Single spaces separate its words. */
+export interface UnbreakableRun<Style = unknown> {
+  kind: "unbreakable";
+  text: string;
+  style?: Style;
+  /** Width the run's box adds before its text, such as padding and a border. */
+  startEdge?: number;
+  /** Width the run's box adds after its text. */
+  endEdge?: number;
 }
 
 export interface OpticalMargins {
@@ -63,7 +77,7 @@ export interface OpticalMargins {
   end: number;
 }
 
-const NO_BREAK_SPACE = /[\u00a0\u2007\u202f]/;
+const NO_BREAK_SPACE = /[ \u00a0\u2007\u202f]/;
 const SOFT_HYPHEN = "\u00ad";
 const NBSP = "\u00a0";
 const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
@@ -93,22 +107,32 @@ const isExplicitHyphen = (word: string, index: number) => {
   );
 };
 
-const countNoBreakSpaces = (word: string) => {
+const countCharacter = (word: string, character: string) => {
   let count = 0;
-  for (let index = word.indexOf(NBSP); index >= 0; index = word.indexOf(NBSP, index + 1)) count++;
+  for (
+    let index = word.indexOf(character);
+    index >= 0;
+    index = word.indexOf(character, index + 1)
+  ) {
+    count++;
+  }
   return count;
 };
 
-const getBreakOffsets = (word: string) => {
+const getBreakOffsets = (
+  word: string,
+  start: number,
+  isBreakableAt: (position: number) => boolean,
+) => {
   const hasHyphen = word.includes("-") || word.includes("\u2010");
   const hasSoftHyphen = word.includes(SOFT_HYPHEN);
   if (!(hasHyphen || hasSoftHyphen) || NO_BREAK_SPACE.test(word)) return [];
   const offsets: number[] = [];
   for (let index = 1; hasHyphen && index < word.length - 1; index++) {
-    if (isExplicitHyphen(word, index)) offsets.push(index + 1);
+    if (isExplicitHyphen(word, index) && isBreakableAt(start + index + 1)) offsets.push(index + 1);
   }
   for (let index = 1; hasSoftHyphen && index < word.length - 1; index++) {
-    if (word[index] === SOFT_HYPHEN) offsets.push(index + 1);
+    if (word[index] === SOFT_HYPHEN && isBreakableAt(start + index + 1)) offsets.push(index + 1);
   }
   return hasHyphen && hasSoftHyphen ? offsets.sort((left, right) => left - right) : offsets;
 };
@@ -171,11 +195,49 @@ const createSourceMeasure = <Style>(
 ) => {
   const text = runs.map((run) => run.text).join("");
   const runEnds = new Int32Array(runs.length);
+  const joinedRuns = runs.some((run) => run.kind === "unbreakable")
+    ? new Int32Array(text.length)
+    : undefined;
+  const edges = joinedRuns === undefined ? undefined : new Float64Array(runs.length * 2);
   let runEnd = 0;
   for (let runIndex = 0; runIndex < runs.length; runIndex++) {
-    runEnd += runs[runIndex].text.length;
+    const run = runs[runIndex];
+    const runStart = runEnd;
+    runEnd += run.text.length;
     runEnds[runIndex] = runEnd;
+    if (joinedRuns === undefined || edges === undefined || run.kind !== "unbreakable") continue;
+    const startEdge = run.startEdge ?? 0;
+    const endEdge = run.endEdge ?? 0;
+    if (!isFiniteNonnegative(startEdge) || !isFiniteNonnegative(endEdge)) {
+      throw new InvalidInputError("Run edges must be finite and nonnegative");
+    }
+    if (
+      (startEdge > 0 && (run.text.length === 0 || isWordBreak(run.text.charCodeAt(0)))) ||
+      (endEdge > 0 &&
+        (run.text.length === 0 || isWordBreak(run.text.charCodeAt(run.text.length - 1))))
+    ) {
+      throw new InvalidInputError("A run's edges must sit on text, not on a space");
+    }
+    edges[runIndex * 2] = startEdge;
+    edges[runIndex * 2 + 1] = endEdge;
+    let first = runStart;
+    let last = runEnd - 1;
+    while (first <= last && isWordBreak(text.charCodeAt(first))) first++;
+    while (last >= first && isWordBreak(text.charCodeAt(last))) last--;
+    for (let index = first; index <= last; index++) {
+      const code = text.charCodeAt(index);
+      if (isWordBreak(code) && (code !== 0x20 || isWordBreak(text.charCodeAt(index + 1)))) {
+        throw new InvalidInputError(
+          "An unbreakable run can only separate its words with single spaces",
+        );
+      }
+      joinedRuns[index] = runIndex + 1;
+    }
   }
+  const isBreakableAt = (position: number) =>
+    joinedRuns === undefined ||
+    joinedRuns[position - 1] === 0 ||
+    joinedRuns[position - 1] !== joinedRuns[position];
   const measurersByStyle = new Map<Style | undefined, (piece: string) => number>();
   const measurePiece = (piece: string, style: Style | undefined) => {
     let measurer = measurersByStyle.get(style);
@@ -207,12 +269,14 @@ const createSourceMeasure = <Style>(
           `${text.slice(pieceStart, pieceEnd)}${hasHyphen && pieceEnd === sourceEnd ? "-" : ""}`,
           runs[runIndex].style,
         );
+        if (edges !== undefined && pieceStart === runStart) width += edges[runIndex * 2];
+        if (edges !== undefined && pieceEnd === runEnds[runIndex]) width += edges[runIndex * 2 + 1];
       }
       runStart = runEnds[runIndex];
     }
     return width;
   };
-  return { text, runEnds, getRunIndex, measurePiece, measureSource };
+  return { text, runEnds, joinedRuns, getRunIndex, isBreakableAt, measurePiece, measureSource };
 };
 
 /** Measure a paragraph once, to break it into lines at any width. */
@@ -227,10 +291,16 @@ export const prepare = <Style = undefined>(
   const measureSource = source.measureSource;
   const words: string[] = [];
   const starts: number[] = [];
+  const joinedRuns = source.joinedRuns;
   for (let index = 0; index < text.length; index++) {
     if (isWordBreak(text.charCodeAt(index))) continue;
     const start = index;
-    while (index < text.length && !isWordBreak(text.charCodeAt(index))) index++;
+    while (
+      index < text.length &&
+      (!isWordBreak(text.charCodeAt(index)) || (joinedRuns !== undefined && joinedRuns[index] > 0))
+    ) {
+      index++;
+    }
     words.push(text.slice(start, index));
     starts.push(start);
   }
@@ -273,12 +343,13 @@ export const prepare = <Style = undefined>(
       spaceDeltas ??= new Float64Array(words.length);
       spaceDeltas[wordIndex] = spaceDeltas[wordIndex - 1] + gap - space;
     }
-    const wordNoBreakSpaces = countNoBreakSpaces(word);
+    const wordNoBreakSpaces =
+      countCharacter(word, NBSP) + (joinedRuns === undefined ? 0 : countCharacter(word, " "));
     if (noBreakSpaces !== undefined || wordNoBreakSpaces > 0) {
       noBreakSpaces ??= new Float64Array(words.length + 1);
       noBreakSpaces[wordIndex + 1] = noBreakSpaces[wordIndex] + wordNoBreakSpaces;
     }
-    const breakOffsets = getBreakOffsets(word);
+    const breakOffsets = getBreakOffsets(word, start, source.isBreakableAt);
     const letters = breakOffsets.length > 0 ? new Float64Array(word.length + 1) : undefined;
     characters[wordIndex + 1] = characters[wordIndex] + letterCounter.count(word, letters);
     if (letters !== undefined) {
@@ -344,8 +415,11 @@ export const addHyphenation = <Style>(
     let offset = 0;
     for (const part of parts) {
       offset += part.length;
-      offsets.push(offset);
+      if (starts === undefined || source.isBreakableAt(starts[wordIndex] + offset)) {
+        offsets.push(offset);
+      }
     }
+    if (offsets.length === 2) return existing;
     if (offsets.some((innerOffset) => Number.isNaN(letters[innerOffset]))) {
       throw new InvalidInputError("Hyphenation must not split a grapheme");
     }
