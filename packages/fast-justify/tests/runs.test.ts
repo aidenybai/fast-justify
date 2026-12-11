@@ -5,16 +5,18 @@ import {
   InvalidInputError,
   prepare,
   breakLines,
+  type Prepared,
   type Run,
 } from "../src/index";
+import { measure } from "./fixtures/measure";
 
 type Style = "code";
 
-const measure = (text: string, style?: Style) =>
-  [...text].reduce(
-    (width, character) => width + (style === "code" ? 10 : character === " " ? 4 : 8),
-    0,
-  );
+const measureStyled = (text: string, style?: Style) =>
+  style === "code" ? [...text].length * 10 : measure(text);
+
+const getWordWidths = (prepared: Prepared<Style>) =>
+  prepared.words.map((_word, index) => prepared.widths[index + 1] - prepared.widths[index]);
 const runs: Run<Style>[] = [
   { text: "Run " },
   { text: "run", style: "code" },
@@ -25,12 +27,10 @@ it("measures each piece of a word in its own run's style, caching by style and t
   const calls: [string, Style | undefined][] = [];
   const prepared = prepare(runs, (text, style) => {
     calls.push([text, style]);
-    return measure(text, style);
+    return measureStyled(text, style);
   });
   expect(prepared.words).toEqual(["Run", "run,", "then", "run", "it."]);
-  const widths = prepared.words.map(
-    (_word, index) => prepared.widths[index + 1] - prepared.widths[index],
-  );
+  const widths = getWordWidths(prepared);
   expect(widths).toEqual([24, 38, 32, 24, 24]);
   expect(calls).toContainEqual(["run", "code"]);
   expect(calls).toContainEqual(["run", undefined]);
@@ -41,7 +41,7 @@ it("measures each piece of a word in its own run's style, caching by style and t
 
 it("maps every word, gap and line back to offsets in the joined source", () => {
   const source = runs.map((run) => run.text).join("");
-  const prepared = prepare(runs, measure);
+  const prepared = prepare(runs, measureStyled);
   const starts = prepared.starts ?? [];
   expect(prepared.starts).toEqual([0, 4, 9, 14, 18]);
   for (const [index, word] of prepared.words.entries()) {
@@ -54,7 +54,7 @@ it("maps every word, gap and line back to offsets in the joined source", () => {
     const lineEnd = starts[line.end - 1] + prepared.words[line.end - 1].length;
     expect(source.slice(lineStart, lineEnd)).toBe(getLineText(prepared, line));
   }
-  expect(prepare("  a\t\tbc  d", measure).starts).toEqual([2, 5, 9]);
+  expect(prepare("  a\t\tbc  d", measureStyled).starts).toEqual([2, 5, 9]);
 });
 
 it("keeps a run's nonbreaking spaces inside one word and offsets hyphenated breaks within it", () => {
@@ -65,9 +65,9 @@ it("keeps a run's nonbreaking spaces inside one word and offsets hyphenated brea
   ];
   const source = input.map((run) => run.text).join("");
   const prepared = addHyphenation(
-    prepare(input, measure),
+    prepare(input, measureStyled),
     (word) => (word === "typesetting." ? ["type", "set", "ting."] : [word]),
-    (text) => measure(text),
+    (text) => measureStyled(text),
   );
   const starts = prepared.starts ?? [];
   expect(prepared.words).toEqual(["Then", "bun\u00a0run\u00a0check", "before", "typesetting."]);
@@ -84,7 +84,7 @@ it("keeps a run's nonbreaking spaces inside one word and offsets hyphenated brea
 it("measures each gap in the style of the run that holds its space", () => {
   const prepared = prepare(
     [{ text: "aaa bbb " }, { text: "ccc ddd ", style: "code" }, { text: "eee fff ggg hhh" }],
-    measure,
+    measureStyled,
   );
   expect(prepared.space).toBe(4);
   expect(breakLines(prepared, 1000).lines[0].naturalWidth).toBe(204 + 4 + 4 + 10 + 10 + 4 + 4 + 4);
@@ -95,9 +95,12 @@ it("measures each gap in the style of the run that holds its space", () => {
 
 it("measures each hyphenated fragment in the styles of the runs it covers", () => {
   const prepared = addHyphenation(
-    prepare([{ text: "Then " }, { text: "type", style: "code" }, { text: "setting." }], measure),
+    prepare(
+      [{ text: "Then " }, { text: "type", style: "code" }, { text: "setting." }],
+      measureStyled,
+    ),
     (word) => (word === "typesetting." ? ["type", "set", "ting."] : [word]),
-    measure,
+    measureStyled,
   );
   const fragments = prepared.hyphenation?.[1];
   expect(fragments?.offsets).toEqual([0, 4, 7, 12]);
@@ -116,10 +119,10 @@ it("keeps an unbreakable run on one line and lays it out like the same text with
         { kind: "unbreakable", text: "pnpm run build", style: "code" },
         { text: " before you push it." },
       ],
-      measure,
+      measureStyled,
     ),
     hyphenateEvenly,
-    measure,
+    measureStyled,
   );
   const joined = addHyphenation(
     prepare(
@@ -128,10 +131,10 @@ it("keeps an unbreakable run on one line and lays it out like the same text with
         { text: "pnpm\u00a0run\u00a0build", style: "code" },
         { text: " before you push it." },
       ],
-      measure,
+      measureStyled,
     ),
     hyphenateEvenly,
-    measure,
+    measureStyled,
   );
   expect(prepared.words).toEqual(["Run", "pnpm run build", "before", "you", "push", "it."]);
   expect(prepared.widths[2] - prepared.widths[1]).toBe(140);
@@ -145,22 +148,22 @@ it("splits a word at an unbreakable run's edge but not inside it", () => {
   const prepared = addHyphenation(
     prepare(
       [{ kind: "unbreakable", text: "abc-def", style: "code" }, { text: "ghi-jkl" }],
-      measure,
+      measureStyled,
     ),
     (word) => [word.slice(0, 2), word.slice(2, 7), word.slice(7, 12), word.slice(12)],
-    measure,
+    measureStyled,
   );
   expect(prepared.hyphenation?.[0]?.offsets).toEqual([0, 7, 11, 12, 14]);
   expect(
-    prepare([{ kind: "unbreakable", text: "abc-def\u00adghi" }], measure).hyphenation,
+    prepare([{ kind: "unbreakable", text: "abc-def\u00adghi" }], measureStyled).hyphenation,
   ).toBeUndefined();
 });
 
 it("keeps whole a word whose unbreakable run has spaces, as it keeps a word with no-break spaces", () => {
   const prepared = addHyphenation(
-    prepare([{ kind: "unbreakable", text: "pnpm run" }, { text: "-based setup" }], measure),
+    prepare([{ kind: "unbreakable", text: "pnpm run" }, { text: "-based setup" }], measureStyled),
     (word) => word.match(/.{1,2}/gu) ?? [],
-    measure,
+    measureStyled,
   );
   expect(prepared.words).toEqual(["pnpm run-based", "setup"]);
   expect(prepared.hyphenation?.[0]).toBeUndefined();
@@ -168,9 +171,11 @@ it("keeps whole a word whose unbreakable run has spaces, as it keeps a word with
 
 it("rejects an unbreakable run that separates its words with anything but single spaces", () => {
   for (const text of ["pnpm  run", "pnpm\trun", "pnpm\nrun"]) {
-    expect(() => prepare([{ kind: "unbreakable", text }], measure)).toThrow(InvalidInputError);
+    expect(() => prepare([{ kind: "unbreakable", text }], measureStyled)).toThrow(
+      InvalidInputError,
+    );
   }
-  expect(prepare([{ kind: "unbreakable", text: " pnpm run " }], measure).words).toEqual([
+  expect(prepare([{ kind: "unbreakable", text: " pnpm run " }], measureStyled).words).toEqual([
     "pnpm run",
   ]);
 });
@@ -183,14 +188,12 @@ it("adds an unbreakable run's edges to every piece that holds it", () => {
         { kind: "unbreakable", text: "run", style: "code", startEdge: 5, endEdge: 3 },
         { text: "ning now." },
       ],
-      measure,
+      measureStyled,
     ),
     (word) => (word === "rerunning" ? ["re", "ru", "n", "ning"] : [word]),
-    measure,
+    measureStyled,
   );
-  const widths = prepared.words.map(
-    (_word, index) => prepared.widths[index + 1] - prepared.widths[index],
-  );
+  const widths = getWordWidths(prepared);
   expect(widths).toEqual([32, 16 + 38 + 32, 32]);
   const fragments = prepared.hyphenation?.[1];
   expect(fragments?.offsets).toEqual([0, 2, 5, 9]);
@@ -208,12 +211,12 @@ it("rejects run edges that aren't finite and nonnegative, sit on a space, or sit
     { kind: "unbreakable", text: "", startEdge: 2 },
   ];
   for (const run of invalidRuns) {
-    expect(() => prepare([run], measure)).toThrow(InvalidInputError);
+    expect(() => prepare([run], measureStyled)).toThrow(InvalidInputError);
   }
   // @ts-expect-error Only an unbreakable run can have edges.
   const textRun: Run<Style> = { text: "x", startEdge: 2 };
-  expect(() => prepare([textRun], measure)).toThrow(InvalidInputError);
+  expect(() => prepare([textRun], measureStyled)).toThrow(InvalidInputError);
   expect(
-    prepare([{ kind: "unbreakable", text: " x ", startEdge: 0, endEdge: 0 }], measure).words,
+    prepare([{ kind: "unbreakable", text: " x ", startEdge: 0, endEdge: 0 }], measureStyled).words,
   ).toEqual(["x"]);
 });

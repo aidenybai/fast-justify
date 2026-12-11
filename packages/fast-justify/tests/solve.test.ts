@@ -9,6 +9,7 @@ import {
   type Measure,
   type Options,
   type Prepared,
+  type Run,
 } from "../src/index";
 import { createLineCounter } from "../src/letters";
 import { createSolver } from "../src/solve";
@@ -19,15 +20,24 @@ const countLetters = createLineCounter();
 const TRAILING_PUNCTUATION = /[.,;:!?…’”'"»›«‹،؛؟]+$/u;
 const OPENING_QUOTE = /^[“‘"'«‹»›„‚]/u;
 
+interface ExhaustiveOptions {
+  pass?: "fit" | "emergency" | "overflow";
+  count?: number;
+  measureLine?: (start: number, end: number) => number;
+}
+
 const getExhaustiveCost = (
   prepared: Prepared,
   columnMeasure: Measure,
   options: Options,
-  isEmergency = false,
-  count?: number,
-  isAllowingOverflow = false,
-  measureLine = (start: number, end: number) => measure(prepared.words.slice(start, end).join(" ")),
+  exhaustive: ExhaustiveOptions = {},
 ): number => {
+  const isEmergency = exhaustive.pass !== undefined && exhaustive.pass !== "fit";
+  const isAllowingOverflow = exhaustive.pass === "overflow";
+  const count = exhaustive.count;
+  const measureLine =
+    exhaustive.measureLine ??
+    ((start: number, end: number) => measure(prepared.words.slice(start, end).join(" ")));
   const widths = typeof columnMeasure === "number" ? [columnMeasure] : columnMeasure;
   let best = Infinity;
   const visit = (start: number, total: number, previousFitness: number, lineIndex: number) => {
@@ -109,7 +119,10 @@ const getExhaustiveCost = (
   };
   visit(0, 0, 1, 0);
   if (best < Infinity || isAllowingOverflow) return best;
-  return getExhaustiveCost(prepared, columnMeasure, options, true, count, isEmergency, measureLine);
+  return getExhaustiveCost(prepared, columnMeasure, options, {
+    ...exhaustive,
+    pass: isEmergency ? "overflow" : "emergency",
+  });
 };
 
 describe("fast-justify's layout contract", () => {
@@ -134,14 +147,8 @@ describe("fast-justify's layout contract", () => {
         hangPunctuation: random(),
         lastLineFill: random(),
       };
-      const fit = getExhaustiveCost(prepared, width, options);
-      const emergency = getExhaustiveCost(prepared, width, options, true);
       expect(breakLines(prepared, width, options).demerits, `case ${caseIndex}`).toBeCloseTo(
-        fit < Infinity
-          ? fit
-          : emergency < Infinity
-            ? emergency
-            : getExhaustiveCost(prepared, width, options, true, undefined, true),
+        getExhaustiveCost(prepared, width, options),
         5,
       );
     }
@@ -483,7 +490,7 @@ describe("fast-justify's layout contract", () => {
         letterSpacing: random(),
       };
       expect(breakLines(prepared, width, options).demerits, `case ${caseIndex}`).toBeCloseTo(
-        getExhaustiveCost(prepared, width, options, false, undefined, false, measureLine),
+        getExhaustiveCost(prepared, width, options, { measureLine }),
         5,
       );
     }
@@ -492,11 +499,11 @@ describe("fast-justify's layout contract", () => {
   it("matches the exhaustive optimum when spaces inside words stretch, from unbreakable runs and no-break spaces", () => {
     const random = createRandom(11);
     for (let caseIndex = 0; caseIndex < 400; caseIndex++) {
-      const tokens = Array.from({ length: 2 + Math.floor(random() * 7) }, () => {
+      const tokens = Array.from<unknown, Run>({ length: 2 + Math.floor(random() * 7) }, () => {
         const word = () => "w".repeat(1 + Math.floor(random() * 9));
         const kind = random();
         return kind < 0.3
-          ? { kind: "unbreakable" as const, text: `${word()} ${word()}` }
+          ? { kind: "unbreakable", text: `${word()} ${word()}` }
           : { text: kind < 0.45 ? `${word()}\u00a0${word()}` : word() };
       });
       const prepared = prepare(
@@ -646,7 +653,7 @@ describe("fast-justify's layout contract", () => {
       const result = breakLines(prepared, widths, { ...options, lineCount: count });
       expect(result.lines.length, `case ${caseIndex}`).toBe(count);
       expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
-        getExhaustiveCost(prepared, widths, options, false, count),
+        getExhaustiveCost(prepared, widths, options, { count }),
         5,
       );
       expect(result.lines.map((line) => getLineText(prepared, line)).join(" ")).toBe(text);
@@ -676,14 +683,8 @@ describe("fast-justify's layout contract", () => {
       };
       const result = breakLines(prepared, widths, { ...options, lineCount: "ragged" });
       const count = result.lines.length;
-      const fit = getExhaustiveCost(prepared, widths, options, false, count);
-      const emergency = getExhaustiveCost(prepared, widths, options, true, count);
       expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
-        fit < Infinity
-          ? fit
-          : emergency < Infinity
-            ? emergency
-            : getExhaustiveCost(prepared, widths, options, true, count, true),
+        getExhaustiveCost(prepared, widths, options, { count }),
         5,
       );
     }
