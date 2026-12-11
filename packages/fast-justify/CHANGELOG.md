@@ -1,5 +1,17 @@
 # fast-justify
 
+## 0.0.6
+
+### Patch Changes
+
+- 7dc9b5d: A paragraph with a word too wide for every line, such as a long URL in a narrow column, now skips the emergency pass, which can't fit that word either, and goes straight to the overflow pass. 400 words with one such word take about 18% less time at 343 px, and 400 words set at 100 px about 22% less.
+- 6f8f819: `breakLines` first sets the paragraph greedily and bounds its search by that layout's cost, so it skips states that can't win. It scores about 14% fewer lines, and strict mode, which keeps every loose line, does about a third less work.
+- 01fa27f: Exact line counts, including `lineCount: "ragged"`, no longer slow down sharply on long paragraphs at narrow widths. Each search stops trying earlier starts once a line from them would cost more than a known layout, and scores a line once for every line number it could hold. 400 words set to their ragged line count at 343 px in strict mode take 32 ms instead of 1.7 s, and at 150 px in balanced mode 56 ms instead of 4.6 s.
+- 9463812: `addHyphenation` throws `InvalidInputError` on a paragraph that already has optical margins, instead of adding breaks without them. Call `addOpticalMargins` after `addHyphenation`.
+- fa2013b: `compileStatic` bounds each width's search by the cost of the breaks it chose at the width before, so it skips states that can't win and compiles about 20% faster, with the same bands.
+- 3b48269: `compileStatic` reuses one set of search buffers across the widths it samples, instead of allocating new ones at every width, which saves about 10% more of its time.
+- 2d0327c: `prepare` throws `InvalidInputError` for `startEdge` or `endEdge` on a run that isn't unbreakable, instead of ignoring them, and the `Run` type no longer accepts them there.
+
 ## 0.0.5
 
 ### Patch Changes
