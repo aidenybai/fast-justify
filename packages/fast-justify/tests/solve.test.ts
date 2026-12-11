@@ -38,6 +38,7 @@ const getExhaustiveCost = (
     for (let end = start + 1; end <= prepared.words.length; end++) {
       const text = prepared.words.slice(start, end).join(" ");
       const natural = measureLine(start, end);
+      const spaces = text.match(/[ \u00a0]/gu)?.length ?? 0;
       const suffix = TRAILING_PUNCTUATION.exec(text)?.[0] ?? "";
       const quote = OPENING_QUOTE.exec(text)?.[0] ?? "";
       const target =
@@ -52,7 +53,7 @@ const getExhaustiveCost = (
         );
       const delta = end === prepared.words.length && natural <= target ? 0 : target - natural;
       const capacity =
-        (end - start - 1) * prepared.space * (delta < 0 ? options.shrink : options.stretch) +
+        spaces * prepared.space * (delta < 0 ? options.shrink : options.stretch) +
         countLetters(text) * options.letterSpacing;
       const ratio = capacity ? Math.min(1, Math.abs(delta) / capacity) : 0;
       const signed = capacity ? delta / capacity : delta === 0 ? 0 : Math.sign(delta) * Infinity;
@@ -60,25 +61,24 @@ const getExhaustiveCost = (
       let residual = delta - Math.sign(delta) * ratio * capacity;
       let cost = 1 + 100 * ratio ** 3;
       if (options.mode === "balanced") {
-        const gaps = end - start - 1;
         cost =
           1 +
           100 *
             (ratio +
-              Math.abs(residual) / Math.max(capacity, gaps * prepared.space, prepared.space)) **
+              Math.abs(residual) / Math.max(capacity, spaces * prepared.space, prepared.space)) **
               3;
-        if (gaps) {
+        if (spaces) {
           const before =
             Math.sign(delta) *
             ratio *
             prepared.space *
             (delta < 0 ? options.shrink : options.stretch);
-          const after = Math.max(-prepared.space * options.shrink, before + residual / gaps);
-          residual -= (after - before) * gaps;
+          const after = Math.max(-prepared.space * options.shrink, before + residual / spaces);
+          residual -= (after - before) * spaces;
         }
       }
       if (isEmergency && delta > 0) {
-        const extra = Math.min(width * 0.15, (end - start - 1) * prepared.space);
+        const extra = Math.min(width * 0.15, spaces * prepared.space);
         cost = 1 + 100 * (delta / Math.max(prepared.space, capacity + extra)) ** 3;
       }
       if (
@@ -99,8 +99,7 @@ const getExhaustiveCost = (
       if (end === prepared.words.length && start > 0) {
         const deficit = Math.max(0, width * options.lastLineFill - natural);
         const flex =
-          (end - start - 1) * prepared.space * options.stretch +
-          countLetters(text) * options.letterSpacing;
+          spaces * prepared.space * options.stretch + countLetters(text) * options.letterSpacing;
         cost += Math.min(10000, 100 * (deficit / Math.max(prepared.space, flex)) ** 3);
       }
       if (start && Math.abs(fitness - previousFitness) > 1) cost += 100;
@@ -434,6 +433,36 @@ describe("fast-justify's layout contract", () => {
       };
       expect(breakLines(prepared, width, options).demerits, `case ${caseIndex}`).toBeCloseTo(
         getExhaustiveCost(prepared, width, options, false, undefined, false, measureLine),
+        5,
+      );
+    }
+  });
+
+  it("matches the exhaustive optimum when spaces inside words stretch, from unbreakable runs and no-break spaces", () => {
+    const random = createRandom(11);
+    for (let caseIndex = 0; caseIndex < 400; caseIndex++) {
+      const tokens = Array.from({ length: 2 + Math.floor(random() * 7) }, () => {
+        const word = () => "w".repeat(1 + Math.floor(random() * 9));
+        const kind = random();
+        return kind < 0.3
+          ? { kind: "unbreakable" as const, text: `${word()} ${word()}` }
+          : { text: kind < 0.45 ? `${word()}\u00a0${word()}` : word() };
+      });
+      const prepared = prepare(
+        tokens.flatMap((token, index) => (index > 0 ? [{ text: " " }, token] : [token])),
+        measure,
+      );
+      const width = 20 + Math.floor(random() * 240);
+      const options: Options = {
+        ...defaultOptions,
+        mode: caseIndex % 2 ? "strict" : "balanced",
+        stretch: random() * 2,
+        shrink: random(),
+        letterSpacing: caseIndex % 10 === 0 ? 10 : random(),
+        lastLineFill: random(),
+      };
+      expect(breakLines(prepared, width, options).demerits, `case ${caseIndex}`).toBeCloseTo(
+        getExhaustiveCost(prepared, width, options),
         5,
       );
     }
