@@ -203,11 +203,15 @@ renderStatic(styled, 320, 680, {
 
 | Option      | Description                                                        |
 | ----------- | ------------------------------------------------------------------ |
-| `step`      | The distance in px between the widths it sets. Defaults to 1       |
+| `step`      | The distance in px between the widths it solves at. Defaults to 1  |
 | `policy`    | The options for `breakLines`                                       |
 | `renderRun` | Wraps the escaped text of a run in its markup. Styled runs need it |
 
 Put the HTML inside the paragraph's element, in the font you measured. Below `min`, above `max` and where the paragraph can't fit, the text wraps with `text-align: justify`. Browsers without CSS `@scope` wrap it as plain text.
+
+Trailing punctuation hangs past the paragraph's right edge, and opening quotes past its left edge, as `breakLines` sets them by default. To keep them inside, pass `policy: { hangPunctuation: 0, hangQuotes: 0 }`.
+
+The HTML repeats the paragraph's text once for each set of breaks in the range, so it grows with the range. It compresses well: a 380-character paragraph from 240 to 596px has 37 sets, 47 kB of HTML and 4.3 kB gzipped. A larger `step` skips sets that last less than a step: at a `step` of 16, the same paragraph has 19 sets and 25 kB.
 
 ### `compileStatic`
 

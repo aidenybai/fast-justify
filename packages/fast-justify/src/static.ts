@@ -145,9 +145,9 @@ const escapeText = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 export interface RenderOptions<Style> {
-  /** Pixels between the widths that `compileStatic` solves at. */
+  /** Pixels between the widths that `compileStatic` solves at. A larger step makes fewer bands and smaller HTML. */
   step?: number;
-  /** The options for `breakLines`. */
+  /** The options for `breakLines`, which hang punctuation past the paragraph's edges unless `hangPunctuation` and `hangQuotes` are 0. */
   policy?: Partial<Options>;
   /** Wraps the escaped text of a run in the run's markup. A paragraph with styled runs needs it. */
   renderRun?: (html: string, style: Style | undefined) => string;
