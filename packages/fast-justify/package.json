@@ -1,6 +1,6 @@
 {
   "name": "fast-justify",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Fast paragraph justification for the web",
   "keywords": [
     "hyphenation",
