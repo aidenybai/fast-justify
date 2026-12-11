@@ -603,6 +603,42 @@ describe("fast-justify's layout contract", () => {
     }
   });
 
+  it("finds the exhaustive optimum among layouts with as many lines as the ragged paragraph", () => {
+    const random = createRandom(37);
+    for (let caseIndex = 0; caseIndex < 300; caseIndex++) {
+      const text = Array.from(
+        { length: 2 + Math.floor(random() * 8) },
+        () =>
+          "w".repeat(1 + Math.floor(random() * 12)) + ["", "", ".", ","][Math.floor(random() * 4)],
+      ).join(" ");
+      const prepared = prepare(text, measure);
+      const widths =
+        caseIndex % 4
+          ? 15 + Math.floor(random() * 120)
+          : Array.from({ length: 2 }, () => 15 + Math.floor(random() * 120));
+      const options: Options = {
+        ...defaultOptions,
+        mode: caseIndex % 2 ? "strict" : "balanced",
+        stretch: random() * 2,
+        shrink: random(),
+        letterSpacing: random(),
+        lastLineFill: random(),
+      };
+      const result = breakLines(prepared, widths, { ...options, lineCount: "ragged" });
+      const count = result.lines.length;
+      const fit = getExhaustiveCost(prepared, widths, options, false, count);
+      const emergency = getExhaustiveCost(prepared, widths, options, true, count);
+      expect(result.demerits, `case ${caseIndex}`).toBeCloseTo(
+        fit < Infinity
+          ? fit
+          : emergency < Infinity
+            ? emergency
+            : getExhaustiveCost(prepared, widths, options, true, count, true),
+        5,
+      );
+    }
+  });
+
   it("keeps a paragraph's ragged line count, reporting spacing for the width it renders at", () => {
     const text =
       "Justice picks every break in a paragraph together, so a justified paragraph can need fewer lines than the same text set ragged, which moves everything below it on the page.";

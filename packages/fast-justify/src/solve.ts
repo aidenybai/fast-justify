@@ -351,24 +351,12 @@ interface Reach {
   widest: number;
   narrowest: number;
   maxOpening: number;
-  isRejecting: boolean;
 }
 
-const isBeyondReach = (
-  search: Search,
-  options: Options,
-  line: Line,
-  start: number,
-  end: number,
-  reach: Reach,
-) => {
+const getFartherOverflowCost = (options: Options, line: Line, reach: Reach) => {
   const overflowBound =
     line.residual + (reach.widest - line.width) + reach.maxOpening - line.startHang;
-  return (
-    overflowBound < -0.01 &&
-    (reach.isRejecting ||
-      1 + getOverflowCost(overflowBound, options.mode) >= getOverflowThreshold(search, start, end))
-  );
+  return overflowBound < -0.01 ? 1 + getOverflowCost(overflowBound, options.mode) : 0;
 };
 
 interface ScriptBreaks {
@@ -575,34 +563,6 @@ const countCharacters = (prepared: Prepared, graph: BreakGraph, start: number, e
     : graph.endCharacters[end] - graph.startCharacters[start]) +
   (graph.scripts === undefined ? 0 : getScriptCorrection(graph.scripts, start, end));
 
-const countRaggedLines = (prepared: Prepared, graph: BreakGraph, widths: readonly number[]) => {
-  let count = 0;
-  for (let start = 0; start < graph.lastBreak; count++) {
-    let end = start + 1;
-    while (
-      end < graph.lastBreak &&
-      getNatural(prepared, graph, start, end + 1) <= getLineWidth(widths, count)
-    ) {
-      end++;
-    }
-    start = end;
-  }
-  return count;
-};
-
-const getTargetLineCount = (
-  prepared: Prepared,
-  graph: BreakGraph,
-  widths: readonly number[],
-  options: Options,
-) => {
-  const count =
-    options.lineCount === "ragged"
-      ? countRaggedLines(prepared, graph, widths)
-      : (options.lineCount ?? 0);
-  return count <= graph.lastBreak ? count : 0;
-};
-
 const countPieceCharacters = (
   prepared: Prepared,
   graph: BreakGraph,
@@ -728,7 +688,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     if (offsets[start] + offsets[end] > 0) line.demerits += getHyphenPenalty(graph, start, end);
     return line;
   };
-  const getLayoutCost = (width: number, pass: Pass) => {
+  const getLayoutCost = (widths: readonly number[], pass: Pass) => {
     let cost = 0;
     let fitness = 1;
     let start = 0;
@@ -737,7 +697,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
       const line = fitCandidate(
         start,
         end,
-        width,
+        getLineWidth(widths, layoutLineCount - 1 - index),
         getNatural(prepared, graph, start, end),
         countCharacters(prepared, graph, start, end),
         pass !== "fit",
@@ -754,8 +714,24 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     }
     return cost;
   };
-  const setGreedyLayout = (width: number) => {
+  const setFirstFitLayout = (widths: readonly number[]) => {
+    layoutLineCount = 0;
     for (let start = 0; start < lastBreak;) {
+      let end = start + 1;
+      while (
+        end < lastBreak &&
+        getNatural(prepared, graph, start, end + 1) <= getLineWidth(widths, layoutLineCount)
+      ) {
+        end++;
+      }
+      layoutEnds[layoutLineCount++] = end;
+      start = end;
+    }
+    layoutEnds.subarray(0, layoutLineCount).reverse();
+  };
+  const setGreedyLayout = (widths: readonly number[]) => {
+    for (let start = 0; start < lastBreak;) {
+      const width = getLineWidth(widths, layoutLineCount);
       let end = start + 1;
       let natural = getNatural(prepared, graph, start, end);
       while (end < lastBreak) {
@@ -781,18 +757,16 @@ export const createSolver = (prepared: Prepared, options: Options) => {
   };
   let lastSearch: Search | undefined;
   return (widths: readonly number[]): Layout => {
-    const search = getSearch(
-      widths,
-      getTargetLineCount(prepared, graph, widths, options),
-      lastBreak,
-      lastSearch,
-    );
+    if (options.lineCount === "ragged") setFirstFitLayout(widths);
+    else if (layoutLineCount === 0) setGreedyLayout(widths);
+    const lineTarget = options.lineCount === "ragged" ? layoutLineCount : (options.lineCount ?? 0);
+    const targetLines = lineTarget <= lastBreak ? lineTarget : 0;
+    const search = getSearch(widths, targetLines, lastBreak, lastSearch);
     lastSearch = search;
     const reach: Reach = {
       widest: getWidest(widths),
       narrowest: getNarrowest(widths),
       maxOpening,
-      isRejecting: false,
     };
     const costs = search.costs;
     const previous = search.previous;
@@ -801,16 +775,12 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     const openLineCount = search.openLineCount;
     const narrowest = reach.narrowest;
     let scoredCandidates = 0;
-    if (lineCount === 1 && layoutLineCount === 0) setGreedyLayout(widths[0]);
+    const isBounded = layoutLineCount > 0 && (targetLines === 0 || layoutLineCount === targetLines);
     const runPass = (pass: Pass) => {
       const isEmergency = pass !== "fit";
       const isRejecting = !isEmergency && options.mode === "balanced";
       const isRejectingOverflow = isRejecting || pass === "emergency";
-      reach.isRejecting = isRejectingOverflow;
-      const costBound =
-        lineCount === 1 && layoutLineCount > 0
-          ? getLayoutCost(widths[0], pass) * (1 + DOMINANCE_MARGIN)
-          : Infinity;
+      const costBound = isBounded ? getLayoutCost(widths, pass) * (1 + DOMINANCE_MARGIN) : Infinity;
       resetSearch(search);
       let candidates = 0;
       let reachableCount = 1;
@@ -908,15 +878,17 @@ export const createSolver = (prepared: Prepared, options: Options) => {
           ) {
             const base = start * stateCount + lineIndex * FITNESS_CLASSES;
             if (lineCount > 1 && !hasFiniteCost(costs, base, FITNESS_CLASSES)) continue;
-            line = fitCandidate(
-              start,
-              end,
-              getLineWidth(widths, lineIndex),
-              natural,
-              characters,
-              isEmergency,
-            );
-            candidates++;
+            if (line === undefined || lineIndex < widths.length) {
+              line = fitCandidate(
+                start,
+                end,
+                getLineWidth(widths, lineIndex),
+                natural,
+                characters,
+                isEmergency,
+              );
+              candidates++;
+            }
             if (line.demerits === Infinity || (pass === "emergency" && line.residual < -0.01)) {
               continue;
             }
@@ -931,9 +903,11 @@ export const createSolver = (prepared: Prepared, options: Options) => {
               start > 0,
             );
           }
-          if (line === undefined) continue;
-          if (index > 0 && isMonotone && isBeyondReach(search, options, line, start, end, reach)) {
-            if (isRejectingOverflow || lineCount <= 2) break;
+          if (line === undefined || index === 0 || !isMonotone) continue;
+          const fartherCost = getFartherOverflowCost(options, line, reach);
+          if (fartherCost > 0 && (isRejectingOverflow || fartherCost > costBound)) break;
+          if (fartherCost > 0 && fartherCost >= getOverflowThreshold(search, start, end)) {
+            if (lineCount <= 2) break;
             index = 1;
           }
         }
