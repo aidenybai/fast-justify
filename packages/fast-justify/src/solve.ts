@@ -754,6 +754,31 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     }
     return cost;
   };
+  const setGreedyLayout = (width: number) => {
+    for (let start = 0; start < lastBreak;) {
+      let end = start + 1;
+      let natural = getNatural(prepared, graph, start, end);
+      while (end < lastBreak) {
+        const next = getNatural(prepared, graph, start, end + 1);
+        if (next > width) {
+          if (
+            next - width < width - natural &&
+            next - width <=
+              (endSpaces[end + 1] - startSpaces[start]) * space * options.shrink +
+                countCharacters(prepared, graph, start, end + 1) * options.letterSpacing
+          ) {
+            end++;
+          }
+          break;
+        }
+        natural = next;
+        end++;
+      }
+      layoutEnds[layoutLineCount++] = end;
+      start = end;
+    }
+    layoutEnds.subarray(0, layoutLineCount).reverse();
+  };
   let lastSearch: Search | undefined;
   return (widths: readonly number[]): Layout => {
     const search = getSearch(
@@ -776,6 +801,7 @@ export const createSolver = (prepared: Prepared, options: Options) => {
     const openLineCount = search.openLineCount;
     const narrowest = reach.narrowest;
     let scoredCandidates = 0;
+    if (lineCount === 1 && layoutLineCount === 0) setGreedyLayout(widths[0]);
     const runPass = (pass: Pass) => {
       const isEmergency = pass !== "fit";
       const isRejecting = !isEmergency && options.mode === "balanced";
